@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Viewport } from "next";
 import { Puritan } from 'next/font/google';
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import "./globals.css";
 
 const puritan = Puritan({ 
@@ -38,7 +39,9 @@ export default function RootLayout({
         <meta name="keywords" content="NCL IT, tecnologia, soluções tecnológicas, desenvolvimento web, aplicativos móveis, consultoria em TI" /> */}
       </head>
       <body>
-        {children}
+        <ThemeProvider>
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

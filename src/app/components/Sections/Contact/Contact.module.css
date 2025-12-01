@@ -1,47 +1,362 @@
 .contact {
-  padding: 60px 20px;
-  text-align: center;
-  background-color: var(--foreground);
-}
-
-.contact h2 {
-  font-size: 1.5rem;
-  color: var(--background);
-  margin-bottom: 30px;
-}
-
-.contactImage {
+  padding: 120px 20px;
+  background: var(--background);
   position: relative;
-  width: 80%;
-  height: 300px;
-  margin: 0 auto 40px;
+  overflow: hidden;
 }
 
-.contactInfo {
-  max-width: 600px;
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  position: relative;
+  z-index: 2;
+}
+
+/* Header */
+.header {
+  text-align: center;
+  margin-bottom: 60px;
+}
+
+.subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 15px;
+}
+
+.title {
+  font-size: 3.5rem;
+  font-weight: 800;
+  color: var(--foreground);
+  margin: 15px 0 25px;
+  background: linear-gradient(135deg, var(--foreground) 0%, var(--primary) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.description {
+  font-size: 1.2rem;
+  line-height: 1.8;
+  color: var(--foreground);
+  opacity: 0.8;
+  max-width: 700px;
   margin: 0 auto;
 }
 
-.contactInfo p {
-  font-size: 1.25rem;
-  color: var(--background);
-  line-height: 1.6;
+/* Content Layout */
+.content {
+  display: grid;
+  grid-template-columns: 400px 1fr;
+  gap: 40px;
+  align-items: start;
+}
+
+/* Contact Methods */
+.contactMethods {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.methodCard {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: var(--card-bg);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(82, 5, 123, 0.1);
+  border-radius: 16px;
+  padding: 25px;
+  text-decoration: none;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.methodCard:hover {
+  border-color: var(--primary);
+  box-shadow: 0 10px 40px rgba(82, 5, 123, 0.15);
+  transform: translateY(-5px);
+}
+
+.methodIcon {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  flex-shrink: 0;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+}
+
+.methodInfo h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--foreground);
+  margin: 0 0 5px;
+}
+
+.methodInfo p {
+  font-size: 0.95rem;
+  color: var(--foreground);
+  opacity: 0.7;
+  margin: 0;
+}
+
+/* Location Card */
+.locationCard {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: linear-gradient(135deg, var(--primary) 0%, #892CDC 100%);
+  border-radius: 16px;
+  padding: 25px;
+  color: white;
+}
+
+.locationIcon {
+  width: 60px;
+  height: 60px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.locationInfo h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin: 0 0 5px;
+}
+
+.locationInfo p {
+  font-size: 0.95rem;
+  opacity: 0.9;
+  margin: 0;
+}
+
+/* Form (Glassmorphism) */
+.formWrapper {
+  position: relative;
+}
+
+.formCard {
+  background: var(--card-bg);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(82, 5, 123, 0.2);
+  border-radius: 24px;
+  padding: 40px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.formCard::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    135deg,
+    rgba(82, 5, 123, 0.05) 0%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.formCard h3 {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--foreground);
+  margin: 0 0 10px;
+}
+
+.formDescription {
+  color: var(--foreground);
+  opacity: 0.7;
+  margin: 0 0 30px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.formGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formGroup label {
+  font-weight: 600;
+  color: var(--foreground);
+  font-size: 0.95rem;
+}
+
+.formGroup input,
+.formGroup textarea {
+  padding: 14px 18px;
+  background: rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(82, 5, 123, 0.2);
+  border-radius: 12px;
+  font-size: 1rem;
+  color: var(--foreground);
+  transition: all 0.3s ease;
+  font-family: inherit;
+}
+
+.dark .formGroup input,
+.dark .formGroup textarea {
+  background: rgba(30, 30, 30, 0.5);
+}
+
+.formGroup input:focus,
+.formGroup textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(82, 5, 123, 0.1);
+  transform: translateY(-2px);
+}
+
+.formGroup textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.submitButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 32px;
+  background: linear-gradient(135deg, var(--primary) 0%, #892CDC 100%);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 8px 25px rgba(82, 5, 123, 0.3);
+}
+
+.submitButton:hover {
+  box-shadow: 0 12px 35px rgba(82, 5, 123, 0.4);
+  transform: translateY(-3px);
+}
+
+/* Background Decoration */
+.bgDecoration {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.blob1,
+.blob2 {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.3;
+}
+
+.blob1 {
+  width: 400px;
+  height: 400px;
+  background: var(--primary);
+  top: 10%;
+  right: 10%;
+  animation: blob 15s ease-in-out infinite;
+}
+
+.blob2 {
+  width: 500px;
+  height: 500px;
+  background: #892CDC;
+  bottom: 10%;
+  left: 10%;
+  animation: blob 20s ease-in-out infinite reverse;
+}
+
+@keyframes blob {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -50px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+}
+
+/* Responsive */
+@media (max-width: 968px) {
+  .contact {
+    padding: 80px 20px;
   }
 
-.contactInfo a {
-  color: var(--background);
-  text-decoration: none;
-  transition: color 0.3s;
+  .title {
+    font-size: 2.5rem;
+  }
+
+  .content {
+    grid-template-columns: 1fr;
+    gap: 40px;
+  }
+
+  .contactMethods {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+  }
+
+  .locationCard {
+    grid-column: span 2;
+  }
 }
 
-.contactInfo a:hover {
-  color: var(--primary);
-  text-decoration: underline;
-}
+@media (max-width: 640px) {
+  .contact {
+    padding: 60px 15px;
+  }
 
-.icon {
-  margin-right: 10px;
-  color: var(--background);
-  font-size: 1rem !important;
-  vertical-align: middle;
+  .title {
+    font-size: 2rem;
+  }
+
+  .description {
+    font-size: 1rem;
+  }
+
+  .contactMethods {
+    grid-template-columns: 1fr;
+  }
+
+  .locationCard {
+    grid-column: span 1;
+  }
+
+  .formCard {
+    padding: 30px 20px;
+  }
+
+  .formCard h3 {
+    font-size: 1.6rem;
+  }
 }

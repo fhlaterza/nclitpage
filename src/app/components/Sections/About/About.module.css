@@ -1,27 +1,261 @@
 .about {
-  padding: 60px 20px;
-  text-align: center;
-  background-color: var(--foreground);
+  padding: 100px 20px;
+  background: var(--background);
+  position: relative;
+  overflow: hidden;
 }
 
-.about h2 {
-  font-size: 1.5rem;
-  color: var(--background);
-  margin-bottom: 30px;
+.about::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -50%;
+  width: 200%;
+  height: 100%;
+  background: radial-gradient(
+    circle at center,
+    rgba(82, 5, 123, 0.05) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
 }
 
-.about p {
-  font-size: 1.25rem;
-  color: var(--background);
-  line-height: 1.6;
-  text-align: center;
-  margin: 0 160 0 160;
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 60px;
+  align-items: center;
+}
+
+/* Image Side */
+.imageWrapper {
+  position: relative;
+  height: 600px;
 }
 
 .aboutImage {
   position: relative;
-  width: 80%;
-  height: 300px;
-  margin: 0 auto 40px;
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
 }
 
+.image {
+  object-fit: cover;
+  object-position: center;
+  transition: transform 0.5s ease;
+}
+
+.aboutImage:hover .image {
+  transform: scale(1.05);
+}
+
+.imageOverlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    135deg,
+    rgba(82, 5, 123, 0.3) 0%,
+    rgba(137, 44, 220, 0.2) 100%
+  );
+  z-index: 1;
+}
+
+/* Floating Badge */
+.badge {
+  position: absolute;
+  bottom: 30px;
+  right: 30px;
+  background: var(--card-bg);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(82, 5, 123, 0.3);
+  border-radius: 20px;
+  padding: 20px 30px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  z-index: 2;
+}
+
+.badgeIcon {
+  font-size: 2rem;
+}
+
+.badge h4 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin: 0;
+}
+
+.badge p {
+  font-size: 0.9rem;
+  color: var(--foreground);
+  margin: 0;
+  opacity: 0.8;
+}
+
+/* Content Side */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.subtitle {
+  display: inline-block;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.title {
+  font-size: 3rem;
+  font-weight: 800;
+  color: var(--foreground);
+  margin: 0;
+  background: linear-gradient(135deg, var(--foreground) 0%, var(--primary) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.description {
+  font-size: 1.1rem;
+  line-height: 1.8;
+  color: var(--foreground);
+  opacity: 0.85;
+  margin-bottom: 20px;
+}
+
+.description strong {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* Features Grid */
+.features {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.featureCard {
+  background: var(--card-bg);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(82, 5, 123, 0.1);
+  border-radius: 15px;
+  padding: 25px;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.featureCard:hover {
+  border-color: var(--primary);
+  box-shadow: 0 8px 30px rgba(82, 5, 123, 0.2);
+}
+
+.featureIcon {
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, var(--primary) 0%, #892CDC 100%);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  margin-bottom: 15px;
+  transition: transform 0.3s ease;
+}
+
+.featureCard:hover .featureIcon {
+  transform: rotate(5deg) scale(1.1);
+}
+
+.featureCard h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--foreground);
+  margin: 0 0 8px 0;
+}
+
+.featureCard p {
+  font-size: 0.95rem;
+  color: var(--foreground);
+  opacity: 0.7;
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Responsive */
+@media (max-width: 968px) {
+  .container {
+    grid-template-columns: 1fr;
+    gap: 40px;
+  }
+
+  .imageWrapper {
+    height: 400px;
+  }
+
+  .title {
+    font-size: 2.5rem;
+  }
+
+  .features {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .about {
+    padding: 60px 20px;
+  }
+
+  .imageWrapper {
+    height: 300px;
+  }
+
+  .badge {
+    bottom: 20px;
+    right: 20px;
+    padding: 15px 20px;
+    gap: 10px;
+  }
+
+  .badgeIcon {
+    font-size: 1.5rem;
+  }
+
+  .badge h4 {
+    font-size: 1.2rem;
+  }
+
+  .title {
+    font-size: 2rem;
+  }
+
+  .description {
+    font-size: 1rem;
+  }
+
+  .features {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  .featureCard {
+    padding: 20px;
+  }
+}
