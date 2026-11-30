@@ -3,6 +3,13 @@
   --muted: #5f526e;
   --accent: #5b2293;
   --surface: #fcfaff;
+  --hero-base: #f6edfc;
+  --hero-glow: #e7cef9;
+  --hero-frame: #c7a8df;
+  --action-bg: #542482;
+  --action-hover: #432064;
+  --action-text: #fff;
+  --picker-bg: #fff;
   --card: #f0e3fa;
   --card-border: #d2bae8;
   --border: #e7ddef;
@@ -35,8 +42,8 @@
 .skipLink:focus { transform: translateY(0); }
 
 .hero {
-  background: radial-gradient(ellipse at 84% 16%, #502780, transparent 56%), #211232;
-  color: #fff;
+  background: radial-gradient(ellipse at 84% 16%, var(--hero-glow), transparent 65%), var(--hero-base);
+  color: var(--ink);
 }
 
 .heroInner, .section {
@@ -62,7 +69,7 @@
 .hero p {
   max-width: 42ch;
   margin-top: 1.25rem;
-  color: #e6d8f3;
+  color: var(--muted);
   font-size: 1.15rem;
 }
 
@@ -72,7 +79,7 @@
   aspect-ratio: 5 / 4;
   overflow: hidden;
   border-radius: 1.25rem;
-  border: 1px solid #ffffff40;
+  border: 1px solid var(--hero-frame);
 }
 
 .heroImage img { object-fit: cover; }
@@ -96,9 +103,9 @@
   text-align: center;
 }
 
-.button { background: #e4c9ff; color: #31124f; text-decoration: none; }
-.button:hover { background: #f0e0ff; }
-.secondary { color: white; text-underline-offset: 0.25em; }
+.button { background: var(--action-bg); color: var(--action-text); text-decoration: none; }
+.button:hover { background: var(--action-hover); }
+.secondary { color: var(--accent); text-underline-offset: 0.25em; }
 
 .section { padding-block: clamp(2.5rem, 6vw, 5rem); }
 .main h2 { font-size: clamp(2rem, 4vw, 3.15rem); line-height: 1.08; }
@@ -185,6 +192,13 @@
     --muted: #d1bedf;
     --accent: #e3c2ff;
     --surface: #1c1129;
+    --hero-base: #211232;
+    --hero-glow: #502780;
+    --hero-frame: #ffffff40;
+    --action-bg: #e4c9ff;
+    --action-hover: #f0e0ff;
+    --action-text: #31124f;
+    --picker-bg: #2c1841;
     --card: #362247;
     --card-border: #604776;
     --border: #49355a;
@@ -197,6 +211,13 @@
   --muted: #d1bedf;
   --accent: #e3c2ff;
   --surface: #1c1129;
+  --hero-base: #211232;
+  --hero-glow: #502780;
+  --hero-frame: #ffffff40;
+  --action-bg: #e4c9ff;
+  --action-hover: #f0e0ff;
+  --action-text: #31124f;
+  --picker-bg: #2c1841;
   --card: #362247;
   --card-border: #604776;
   --border: #49355a;
@@ -216,16 +237,16 @@
 .themePicker button {
   min-height: 2.75rem;
   padding: 0.25rem 0.9rem;
-  border: 1px solid #c6a7df;
+  border: 1px solid var(--accent);
   border-radius: 0.6rem;
-  background: #2c1841;
-  color: #fff;
+  background: var(--picker-bg);
+  color: var(--ink);
   font: inherit;
   cursor: pointer;
 }
 
 .themePicker button[aria-pressed="true"] {
-  background: #e4c9ff;
-  border-color: #e4c9ff;
-  color: #31124f;
+  background: var(--action-bg);
+  border-color: var(--action-bg);
+  color: var(--action-text);
 }

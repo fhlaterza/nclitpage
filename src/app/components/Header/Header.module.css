@@ -1,7 +1,7 @@
 .header {
-  background: #211232;
-  color: white;
-  border-bottom: 1px solid #ffffff26;
+  background: var(--surface, #211232);
+  color: var(--ink, white);
+  border-bottom: 1px solid var(--border, #ffffff26);
 }
 
 .inner {
@@ -40,24 +40,24 @@
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  color: #ecdef8;
+  color: var(--muted, #ecdef8);
   font-weight: 700;
   text-decoration: none;
 }
 
 .nav a:hover, .nav .active {
-  color: white;
+  color: var(--accent, white);
   text-decoration: underline;
   text-underline-offset: 0.3em;
 }
 
 .nav .login {
   padding-inline: 0.75rem;
-  border: 1px solid #bd99db;
+  border: 1px solid var(--accent, #bd99db);
   border-radius: 0.5rem;
 }
 
-.header a:focus-visible { outline: 2px solid #e4c9ff; outline-offset: 3px; }
+.header a:focus-visible { outline: 2px solid var(--accent, #e4c9ff); outline-offset: 3px; }
 
 @media (max-width: 520px) {
   .inner { padding-block: 0.75rem; }
