@@ -179,7 +179,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .site {
+  :global(html:not([data-ncl-theme="light"])) .site {
     color-scheme: dark;
     --ink: #f4eafa;
     --muted: #d1bedf;
@@ -189,4 +189,43 @@
     --card-border: #604776;
     --border: #49355a;
   }
+}
+
+:global(html[data-ncl-theme="dark"]) .site {
+  color-scheme: dark;
+  --ink: #f4eafa;
+  --muted: #d1bedf;
+  --accent: #e3c2ff;
+  --surface: #1c1129;
+  --card: #362247;
+  --card-border: #604776;
+  --border: #49355a;
+}
+
+.heroVisual {
+  min-width: 0;
+}
+
+.themePicker {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.themePicker button {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.9rem;
+  border: 1px solid #c6a7df;
+  border-radius: 0.6rem;
+  background: #2c1841;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.themePicker button[aria-pressed="true"] {
+  background: #e4c9ff;
+  border-color: #e4c9ff;
+  color: #31124f;
 }
