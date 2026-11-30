@@ -1,11 +1,18 @@
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEnvelope, faPhone } from "@fortawesome/free-solid-svg-icons";
 import Header from "./components/Header/Header";
 import Footer from "./components/Footer/Footer";
 import styles from "./page.module.css";
 
-const contactIconStyle = { width: "1em", height: "1em", marginInlineEnd: "0.5em", verticalAlign: "-0.125em" };
+const heroSizes = "(max-width: 820px) 92vw, (max-width: 1200px) 42vw, 540px";
+
+const { props: dataCenterImage } = getImageProps({
+  src: "/images/hero-data-center.webp",
+  alt: "",
+  fill: true,
+  sizes: heroSizes,
+});
 
 const services = [
   { title: "Desenvolvimento sob medida", description: "Aplicações e ferramentas para digitalizar processos e atender às necessidades específicas da sua operação." },
@@ -32,9 +39,10 @@ export default function Home() {
                 <a className={styles.secondary} href="#services">Conheça os serviços</a>
               </div>
             </div>
-            <div className={styles.heroImage}>
-              <Image src="/images/hero.jpeg" alt="" fill priority sizes="(max-width: 820px) 92vw, 42vw" />
-            </div>
+            <picture className={styles.heroImage}>
+              <source media="(prefers-color-scheme: dark)" srcSet={dataCenterImage.srcSet} sizes={heroSizes} />
+              <Image src="/images/hero-logistica.webp" alt="" fill sizes={heroSizes} loading="eager" fetchPriority="high" />
+            </picture>
           </div>
         </section>
 
@@ -52,8 +60,18 @@ export default function Home() {
         </section>
 
         <section id="about" className={`${styles.section} ${styles.about}`} aria-labelledby="about-title">
-          <h2 id="about-title">Sobre a NCL IT</h2>
-          <p>A NCL IT é uma consultoria de tecnologia com experiência em desenvolvimento de software e gestão de TI para operações logísticas. Trabalhamos com sua equipe para entender os processos, definir prioridades e acompanhar a implementação.</p>
+          <div>
+            <h2 id="about-title">Sobre a NCL IT</h2>
+            <p>A NCL IT é uma consultoria de tecnologia com experiência em desenvolvimento de software e gestão de TI para operações logísticas. Trabalhamos com sua equipe para entender os processos, definir prioridades e acompanhar a implementação.</p>
+          </div>
+          <Image
+            className={styles.collaborationImage}
+            src="/images/colaboracao-ncl-it.webp"
+            alt="Três profissionais trabalhando juntos em um notebook"
+            width={960}
+            height={720}
+            sizes="(max-width: 820px) 92vw, (max-width: 1200px) 52vw, 640px"
+          />
         </section>
 
         <section id="contact" className={`${styles.section} ${styles.contact}`} aria-labelledby="contact-title">
@@ -64,12 +82,12 @@ export default function Home() {
           <address>
             <a className={styles.button} href="https://wa.me/5511966113531">Conversar pelo WhatsApp</a>
             <a href="mailto:ncl_it@nclit.com.br">
-              <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" style={contactIconStyle} />
-              ncl_it@nclit.com.br
+              <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" className={styles.contactIcon} />
+              <span>ncl_it@nclit.com.br</span>
             </a>
             <a href="tel:+5511966113531">
-              <FontAwesomeIcon icon={faPhone} aria-hidden="true" style={contactIconStyle} />
-              +55 11 96611-3531
+              <FontAwesomeIcon icon={faPhone} aria-hidden="true" className={styles.contactIcon} />
+              <span>+55 11 96611-3531</span>
             </a>
           </address>
         </section>
