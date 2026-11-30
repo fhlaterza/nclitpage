@@ -3,7 +3,8 @@
   --muted: #5f526e;
   --accent: #5b2293;
   --surface: #fcfaff;
-  --card: #fff;
+  --card: #f0e3fa;
+  --card-border: #d2bae8;
   --border: #e7ddef;
   background: var(--surface);
   color: var(--ink);
@@ -114,8 +115,8 @@
 
 .cards li {
   padding: 1.5rem;
-  background: white;
-  border: 1px solid var(--border);
+  background: var(--card);
+  border: 1px solid var(--card-border);
   border-top: 3px solid #a96adf;
   border-radius: 0.85rem;
 }
@@ -151,7 +152,21 @@
   font-style: normal;
 }
 
-.contact address a:not(.button) { color: var(--accent); }
+.contact address a:not(.button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.contact address a:not(.button) span { text-decoration: underline; }
+
+.contactIcon {
+  flex: 0 0 1em;
+  width: 1em;
+  height: 1em;
+}
 
 @media (max-width: 820px) {
   .heroInner, .about, .contact { grid-template-columns: 1fr; }
@@ -170,7 +185,8 @@
     --muted: #d1bedf;
     --accent: #e3c2ff;
     --surface: #1c1129;
-    --card: #2a1a3b;
+    --card: #362247;
+    --card-border: #604776;
     --border: #49355a;
   }
 }

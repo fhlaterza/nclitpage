@@ -1,4 +1,6 @@
 import Image, { getImageProps } from "next/image";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faEnvelope, faPhone } from "@fortawesome/free-solid-svg-icons";
 import Header from "./components/Header/Header";
 import Footer from "./components/Footer/Footer";
 import styles from "./page.module.css";
@@ -79,8 +81,14 @@ export default function Home() {
           </div>
           <address>
             <a className={styles.button} href="https://wa.me/5511966113531">Conversar pelo WhatsApp</a>
-            <a href="mailto:ncl_it@nclit.com.br">ncl_it@nclit.com.br</a>
-            <a href="tel:+5511966113531">+55 11 96611-3531</a>
+            <a href="mailto:ncl_it@nclit.com.br">
+              <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" className={styles.contactIcon} />
+              <span>ncl_it@nclit.com.br</span>
+            </a>
+            <a href="tel:+5511966113531">
+              <FontAwesomeIcon icon={faPhone} aria-hidden="true" className={styles.contactIcon} />
+              <span>+55 11 96611-3531</span>
+            </a>
           </address>
         </section>
       </main>
