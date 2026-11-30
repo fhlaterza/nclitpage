@@ -2,7 +2,10 @@
   --ink: #26163b;
   --muted: #5f526e;
   --accent: #5b2293;
-  background: #fcfaff;
+  --surface: #fcfaff;
+  --card: #fff;
+  --border: #e7ddef;
+  background: var(--surface);
   color: var(--ink);
 }
 
@@ -23,7 +26,7 @@
   left: 0.5rem;
   z-index: 1100;
   padding: 0.75rem;
-  background: white;
+  background: var(--card);
   color: var(--ink);
   transform: translateY(-150%);
 }
@@ -63,6 +66,7 @@
 }
 
 .heroImage {
+  display: block;
   position: relative;
   aspect-ratio: 5 / 4;
   overflow: hidden;
@@ -111,7 +115,7 @@
 .cards li {
   padding: 1.5rem;
   background: white;
-  border: 1px solid #e7ddef;
+  border: 1px solid var(--border);
   border-top: 3px solid #a96adf;
   border-radius: 0.85rem;
 }
@@ -124,7 +128,7 @@
   grid-template-columns: 1fr 1.35fr;
   align-items: start;
   gap: 1.5rem 3rem;
-  border-top: 1px solid #e7ddef;
+  border-top: 1px solid var(--border);
 }
 
 .about p { max-width: 62ch; color: var(--muted); }
@@ -149,4 +153,16 @@
 
 @media (max-width: 520px) {
   .cards { grid-template-columns: 1fr; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .site {
+    color-scheme: dark;
+    --ink: #f4eafa;
+    --muted: #d1bedf;
+    --accent: #e3c2ff;
+    --surface: #1c1129;
+    --card: #2a1a3b;
+    --border: #49355a;
+  }
 }
