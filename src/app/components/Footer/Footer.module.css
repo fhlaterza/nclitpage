@@ -1,10 +1,8 @@
 .footer {
-  position: fixed;
-  bottom: 0;
-  width: 100%;
-  background-color: var(--background);
-  color: var(--foreground);
+  padding: 1.25rem;
+  background: #211232;
+  color: #ecdef8;
   text-align: center;
-  padding: 1rem;
-  z-index: 1000;
 }
+
+.footer p { margin: 0; }
