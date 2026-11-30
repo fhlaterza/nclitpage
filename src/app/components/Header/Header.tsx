@@ -1,47 +1,46 @@
 "use client";
+
+import Image from "next/image";
+import Link from "next/link";
 import { useActiveSection } from "@/hooks/useActiveSection";
 import NavLink from "../NavLink/NavLink";
-import Link from 'next/link';
-import Image from 'next/legacy/image';
-import styles from './Header.module.css';
+import styles from "./Header.module.css";
+
+const navigation = [
+  { section: "services", label: "Serviços" },
+  { section: "about", label: "Sobre nós" },
+  { section: "contact", label: "Contato" },
+];
+
+const sectionIds = navigation.map(({ section }) => section);
 
 export default function Header() {
-  const active = useActiveSection(["about", "services", "contact"]);
+  const activeSection = useActiveSection(sectionIds);
 
   return (
     <header className={styles.header}>
-      <div className={styles.logo}>
-        <Image
-          src="/images/logo.jpeg"
-          alt="Logo NCL IT"
-          width={50}
-          height={50}
-          priority
-        />
+      <div className={styles.inner}>
+        <Link href="/" className={styles.brand}>
+          <Image src="/images/logo.jpeg" alt="" width={44} height={44} priority />
+          <span>NCL IT LTDA</span>
+        </Link>
+        <nav className={styles.nav} aria-label="Navegação principal">
+          {navigation.map(({ section, label }) => (
+            <NavLink
+              key={section}
+              href={`/#${section}`}
+              sectionId={section}
+              activeSection={activeSection}
+              activeClassName={styles.active}
+            >
+              {label}
+            </NavLink>
+          ))}
+          <NavLink href="/login" className={styles.login} activeClassName={styles.active}>
+            Área do Cliente
+          </NavLink>
+        </nav>
       </div>
-          <Link href="https://nclit.com.br" passHref>
-            <h1 className={styles.companyName}>NCL IT LTDA</h1>
-          </Link>
-      <nav className={styles.nav}>
-        <NavLink href="/#about" 
-          sectionId="about"
-          activeSection={active}
-          className={styles.navlink}
-          activeClassName={styles.active}> Sobre Nós</NavLink>
-        <NavLink href="/#services" 
-          sectionId="services"
-          activeSection={active}
-          className={styles.navlink}
-          activeClassName={styles.active}>Serviços</NavLink>
-        <NavLink href="/#contact" 
-          sectionId="contact"
-          activeSection={active}
-          className={styles.navlink}
-          activeClassName={styles.active}>Contato</NavLink>
-        <NavLink href="/login" 
-          className={styles.navlink}
-          activeClassName={styles.active}>Login</NavLink>
-      </nav>
     </header>
   );
 }
