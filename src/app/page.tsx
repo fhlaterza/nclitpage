@@ -1,18 +1,10 @@
-import Image, { getImageProps } from "next/image";
+import Image from "next/image";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEnvelope, faPhone } from "@fortawesome/free-solid-svg-icons";
 import Header from "./components/Header/Header";
 import Footer from "./components/Footer/Footer";
 import styles from "./page.module.css";
-
-const heroSizes = "(max-width: 820px) 92vw, (max-width: 1200px) 42vw, 540px";
-
-const { props: dataCenterImage } = getImageProps({
-  src: "/images/hero-data-center.webp",
-  alt: "",
-  fill: true,
-  sizes: heroSizes,
-});
+import HomeTheme from "./HomeTheme";
 
 const services = [
   { title: "Desenvolvimento sob medida", description: "Aplicações e ferramentas para digitalizar processos e atender às necessidades específicas da sua operação." },
@@ -39,10 +31,7 @@ export default function Home() {
                 <a className={styles.secondary} href="#services">Conheça os serviços</a>
               </div>
             </div>
-            <picture className={styles.heroImage}>
-              <source media="(prefers-color-scheme: dark)" srcSet={dataCenterImage.srcSet} sizes={heroSizes} />
-              <Image src="/images/hero-logistica.webp" alt="" fill sizes={heroSizes} loading="eager" fetchPriority="high" />
-            </picture>
+            <HomeTheme />
           </div>
         </section>
 
