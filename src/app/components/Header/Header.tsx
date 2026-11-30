@@ -36,6 +36,7 @@ export default function Header() {
               {label}
             </NavLink>
           ))}
+          <NavLink href="/cadastre-se" activeClassName={styles.active}>Cadastre-se</NavLink>
           <NavLink href="/login" className={styles.login} activeClassName={styles.active}>
             Área do Cliente
           </NavLink>

@@ -1,0 +1,294 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import styles from "./CustomerArea.module.css";
+
+type Company = { _id: string; name: string; cnpjs: string[] };
+type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string };
+type Session = { admin: boolean; linked: boolean; name: string };
+type Invoice = { issuer: string; key: string };
+type InvoiceWithXml = Invoice & { xml: string };
+
+class RequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch("/api/cliente/" + path, { ...options, cache: "no-store" });
+  const body = await response.json();
+  if (!response.ok) throw new RequestError(body.error || "Não foi possível concluir a solicitação.", response.status);
+  return body;
+}
+
+function post<T>(path: string, values: object) {
+  return api<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  async function run(action: () => Promise<{ message?: string } | void>) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await action();
+      setMessage(result?.message ?? "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível concluir a solicitação.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, message, run };
+}
+
+function Feedback({ error, message }: { error: string; message: string }) {
+  return <>{error && <p role="alert" className={styles.error}>{error}</p>}{message && <p role="status">{message}</p>}</>;
+}
+
+export function AccountForm({ mode }: { mode: "registration" | "activation" }) {
+  const action = useAction();
+  const registration = mode === "registration";
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    void action.run(async () => {
+      if (!registration && values.password !== values.confirm) throw new Error("As senhas precisam ser iguais.");
+      const result = await post<{ message: string }>(registration ? "cadastro" : "ativacao", values);
+      form.reset();
+      return result;
+    });
+  }
+  return (
+    <section className={styles.panel}>
+      <p>{registration
+        ? "Solicite acesso à Área do Cliente. Você receberá um e-mail de confirmação e, após a aprovação, uma senha temporária."
+        : "Use a senha temporária enviada por e-mail. A nova senha precisa de pelo menos 12 caracteres, com maiúscula, minúscula, número e símbolo."}</p>
+      <form onSubmit={submit} className={styles.form}>
+        {registration && <>
+          <label>Nome completo<input name="fullName" autoComplete="name" maxLength={150} required /></label>
+          <label>CPF<input name="cpf" inputMode="numeric" maxLength={14} required /></label>
+        </>}
+        <label>E-mail<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+        {registration ? (
+          <label>Empresa que você representa<input name="company" autoComplete="organization" maxLength={150} required /></label>
+        ) : <>
+          <label>Senha temporária<input name="temporary" type="password" autoComplete="one-time-code" required /></label>
+          <label>Nova senha<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
+          <label>Confirme a nova senha<input name="confirm" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
+        </>}
+        <button disabled={action.busy}>{registration ? "Solicitar cadastro" : "Definir nova senha"}</button>
+        <Feedback {...action} />
+        <Link href="/login">Ir para o login</Link>
+      </form>
+    </section>
+  );
+}
+
+function Administration() {
+  const [data, setData] = useState<{ companies: Company[]; pending: Pending[] }>();
+  const [selected, setSelected] = useState("");
+  const [initialError, setInitialError] = useState("");
+  const action = useAction();
+  const reload = useCallback(async () => {
+    setData(await api<{ companies: Company[]; pending: Pending[] }>("administracao"));
+  }, []);
+  useEffect(() => { void reload().catch(err => setInitialError(err.message)); }, [reload]);
+
+  function submit(event: FormEvent<HTMLFormElement>, endpoint: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    void action.run(async () => {
+      const result = await post<{ message: string }>(endpoint, values);
+      await reload();
+      if (endpoint === "empresa") { form.reset(); setSelected(""); }
+      return result;
+    });
+  }
+
+  if (!data) return <p role={initialError ? "alert" : "status"}>{initialError || "Carregando administração..."}</p>;
+  const company = data.companies.find(item => item._id === selected);
+  return (
+    <div className={styles.stack}>
+      <Feedback {...action} />
+      <section className={styles.panel}>
+        <h2>Empresas e CNPJs</h2>
+        <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
+          <label>Empresa<select name="id" value={selected} onChange={event => setSelected(event.target.value)}>
+            <option value="">Cadastrar nova empresa</option>
+            {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select></label>
+          <label>Nome da empresa<input key={selected} name="name" defaultValue={company?.name} maxLength={150} required /></label>
+          {company && <p>CNPJs vinculados: {company.cnpjs.join(", ")}</p>}
+          <label>{company ? "CNPJs a adicionar" : "CNPJs"}<textarea name="cnpjs" placeholder="Um CNPJ completo por linha" required /></label>
+          <button disabled={action.busy}>Salvar empresa</button>
+        </form>
+      </section>
+      <section className={styles.panel}>
+        <h2>Usuários aguardando validação ou ativação</h2>
+        {data.pending.length === 0 && <p>Nenhuma solicitação pendente.</p>}
+        <div className={styles.stack}>
+          {data.pending.map(user => <article key={user._id}>
+            <h3>{user.fullName}</h3>
+            <p>{user.email} · CPF {user.cpf} · Empresa informada: {user.requestedCompany}</p>
+            <form className={styles.form} onSubmit={event => submit(event, "aprovar")}>
+              <input type="hidden" name="userId" value={user._id} />
+              <label>Empresa autorizada<select name="companyId" defaultValue={user.companyId ?? ""} required>
+                <option value="">Selecione a empresa</option>
+                {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+              </select></label>
+              <button disabled={action.busy || data.companies.length === 0}>{user.status === "invited" ? "Reenviar nova senha temporária" : "Aprovar e enviar senha temporária"}</button>
+            </form>
+          </article>)}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function InvoiceDetails({ invoice }: { invoice: InvoiceWithXml }) {
+  const xml = new DOMParser().parseFromString(invoice.xml, "application/xml");
+  const value = (element: Document | Element, selector: string) => element.querySelector(selector)?.textContent ?? "";
+  const items = [...xml.querySelectorAll("infNFe > det > prod")];
+  function download() {
+    const url = URL.createObjectURL(new Blob([invoice.xml], { type: "application/xml" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = invoice.key + ".xml";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <article>
+      <h3>Nota {value(xml, "ide > nNF")} · Série {value(xml, "ide > serie")}</h3>
+      <p>{invoice.key}</p>
+      <p>Emitente: {value(xml, "emit > xNome")} · {invoice.issuer}</p>
+      <p>Destinatário: {value(xml, "dest > xNome") || "Não informado"}</p>
+      <p>Total da nota: {formatMoney(value(xml, "ICMSTot > vNF"))}</p>
+      {items.length > 0 && <div className={styles.table}><table>
+        <thead><tr><th scope="col">Produto</th><th scope="col">Quantidade</th><th scope="col">Valor</th></tr></thead>
+        <tbody>{items.map((item, index) => <tr key={index}>
+          <td>{value(item, "xProd")}</td><td>{value(item, "qCom")}</td><td>{formatMoney(value(item, "vProd"))}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      <p><button type="button" onClick={download}>Baixar XML</button></p>
+    </article>
+  );
+}
+
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+function formatMoney(value: string) {
+  return value && Number.isFinite(Number(value)) ? brl.format(Number(value)) : "—";
+}
+
+function Invoices() {
+  const [invoice, setInvoice] = useState<InvoiceWithXml>();
+  const [list, setList] = useState<{ invoices: Invoice[]; more: boolean }>();
+  const [page, setPage] = useState(1);
+  const [listError, setListError] = useState("");
+  const action = useAction();
+  const reload = useCallback(async () => {
+    setList(await api<{ invoices: Invoice[]; more: boolean }>("xml?pagina=" + page));
+    setListError("");
+  }, [page]);
+  useEffect(() => { void reload().catch(err => setListError(err.message)); }, [reload]);
+
+  function lookup(key: string) {
+    setInvoice(undefined);
+    void action.run(async () => {
+      const result = await api<{ invoice: InvoiceWithXml }>("xml?chave=" + encodeURIComponent(key));
+      setInvoice(result.invoice);
+    });
+  }
+
+  function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = new FormData(form).get("xml");
+    if (!(file instanceof File)) return;
+    void action.run(async () => {
+      const result = await api<{ message: string }>("xml", { method: "POST", headers: { "Content-Type": "application/xml" }, body: file });
+      form.reset();
+      if (page === 1) await reload();
+      else setPage(1);
+      return result;
+    });
+  }
+
+  return (
+    <div className={styles.stack}>
+      <section className={styles.panel}>
+        <h2>Notas fiscais eletrônicas</h2>
+        <form className={styles.form} onSubmit={upload}>
+          <label>Arquivo XML da nota<input name="xml" type="file" accept=".xml,application/xml,text/xml" required /></label>
+          <button disabled={action.busy}>Importar XML</button>
+        </form>
+        <hr />
+        <form className={styles.form} onSubmit={event => {
+          event.preventDefault();
+          lookup(String(new FormData(event.currentTarget).get("key") ?? ""));
+        }}>
+          <label>Chave de acesso<input name="key" inputMode="numeric" autoComplete="off" maxLength={60} required /></label>
+          <p>Digite, cole ou bipe o código de barras do DANFE.</p>
+          <button disabled={action.busy}>Consultar nota</button>
+        </form>
+        <Feedback {...action} />
+        {invoice && <InvoiceDetails invoice={invoice} />}
+      </section>
+      <section className={styles.panel}>
+        <h2>XMLs da empresa</h2>
+        {listError ? <p role="alert">{listError}</p> : list ? <>
+          {list.invoices.length === 0 ? <p>Nenhum XML importado.</p> :
+            <ul className={styles.list}>{list.invoices.map(item => <li key={item.key}>
+              <button type="button" disabled={action.busy} onClick={() => lookup(item.key)}>{item.key}</button>
+            </li>)}</ul>}
+          <div className={styles.rows}>
+            {page > 1 && <button type="button" onClick={() => setPage(page - 1)}>Anterior</button>}
+            {list.more && <button type="button" onClick={() => setPage(page + 1)}>Próxima</button>}
+          </div>
+        </> : <p role="status">Carregando notas...</p>}
+      </section>
+    </div>
+  );
+}
+
+export function Dashboard() {
+  const [session, setSession] = useState<Session>();
+  const [needLogin, setNeedLogin] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api<Session>("sessao").then(result => { if (active) setSession(result); }).catch(err => {
+      if (!active) return;
+      if (err instanceof RequestError && err.status === 401) setNeedLogin(true);
+      else setError(err.message);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const action = useAction();
+  if (needLogin) return <p><Link href="/login">Entre para acessar a Área do Cliente</Link></p>;
+  if (!session) return <p role={error ? "alert" : "status"}>{error || "Carregando sua sessão..."}</p>;
+
+  return (
+    <div className={styles.stack}>
+      <div className={styles.rows}>
+        <p>Olá, {session.name}.</p>
+        <button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
+          await post("sair", {});
+          window.location.replace("/login");
+        })}>Sair</button>
+      </div>
+      <Feedback {...action} />
+      {session.admin && <Administration />}
+      {session.linked && <Invoices />}
+      {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}
+    </div>
+  );
+}
