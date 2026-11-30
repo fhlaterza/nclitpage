@@ -10,14 +10,14 @@ const puritan = Puritan({
 });
 
 export const metadata: Metadata = {
-  title: "NCL IT",
-  description: "Soluções Tecnológicas",
+  title: "NCL IT | Desenvolvimento de Software e Gestão de TI",
+  description: "Desenvolvimento de software sob medida, integrações, consultoria TOTVS, gestão de infraestrutura e suporte técnico.",
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: 'black',
+  themeColor: '#211232',
 };
 
 
@@ -28,15 +28,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" className={puritan.variable}>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        {/* <link rel="icon" href="/favicon.ico" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <link rel="manifest" href="/site.webmanifest" />
-        <meta name="theme-color" content="#000000" />
-        <meta name="description" content="Soluções Tecnológicas" />
-        <meta name="keywords" content="NCL IT, tecnologia, soluções tecnológicas, desenvolvimento web, aplicativos móveis, consultoria em TI" /> */}
-      </head>
       <body>
         {children}
       </body>
