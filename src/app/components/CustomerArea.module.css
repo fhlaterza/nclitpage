@@ -1,0 +1,56 @@
+.main {
+  min-height: 65vh;
+  margin-inline: auto;
+  padding: 2rem 1rem 4rem;
+  width: min(70rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  color: #2b1940;
+}
+
+.main h1 { margin-top: 0; }
+.main a { color: #522079; }
+.stack { display: grid; gap: 1rem; }
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border-radius: 0.85rem;
+  background: #fbf7ff;
+  border: 1px solid #bea1d3;
+  overflow-wrap: anywhere;
+}
+
+.panel h2 { margin-top: 0; }
+.form { display: grid; gap: 0.9rem; max-width: 38rem; }
+.form label { display: grid; gap: 0.35rem; font-weight: 700; }
+.form :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  background: #fff;
+  color: #2b1940;
+  border: 1px solid #8967a3;
+  border-radius: 0.4rem;
+  padding: 0.65rem;
+  font: inherit;
+}
+.form textarea { min-height: 6rem; }
+.main button {
+  justify-self: start;
+  background: #542482;
+  color: #fff;
+  border: 0;
+  border-radius: 0.45rem;
+  padding: 0.65rem 1rem;
+  min-height: 2.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+.main button:disabled { opacity: 0.6; cursor: wait; }
+.main :focus-visible { outline: 2px solid #59288b; outline-offset: 3px; }
+.list { margin: 0; padding-left: 1.25rem; }
+.list li { padding-block: 0.35rem; }
+.rows { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.error { color: #a11d47; }
+.table { overflow-x: auto; }
+.table table { width: 100%; border-collapse: collapse; }
+.table :is(th, td) { text-align: left; padding: 0.65rem; border-bottom: 1px solid #dbcce8; }

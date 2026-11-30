@@ -1,79 +1,42 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import styles from './Login.module.css';
-import type { UserType } from '@/models/User';
+import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import styles from "./Login.module.css";
 
 export default function LoginForm() {
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [erro, setErro] = useState('');
-  const [user, setUser] = useState<UserType | null>(null);
+  const router = useRouter();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setErro('');
-
+  async function login(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: senha }),
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))),
       });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Erro ao fazer login');
-      }
-
-      const { token } = await res.json();
-      localStorage.setItem('token', token);
-
-      const me = await fetch('/api/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!me.ok) {
-        throw new Error('Erro ao buscar usuário autenticado');
-      }
-
-      const data = await me.json();
-      setUser(data.user);
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setErro(err.message);
-      } else {
-        setErro('Erro inesperado');
-      }
+      if (!response.ok) throw new Error((await response.json()).error || "Não foi possível entrar.");
+      router.replace("/cliente");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível entrar.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <form className={styles.loginForm} onSubmit={handleLogin}>
-      <input
-        type="email"
-        placeholder="E-mail"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        required
-      />
-      <input
-        type="password"
-        placeholder="Senha"
-        value={senha}
-        onChange={(e) => setSenha(e.target.value)}
-        required
-      />
-      <button type="submit">Entrar</button>
-
-      {erro && <p className={styles.error}>{erro}</p>}
-
-      {user && (
-        <div className={styles.resultado}>
-          <p>Login realizado com sucesso!</p>
-          <pre>{JSON.stringify(user, null, 2)}</pre>
-        </div>
-      )}
+    <form className={styles.loginForm} onSubmit={login}>
+      <label>E-mail <input name="email" type="email" autoComplete="username" required /></label>
+      <label>Senha <input name="password" type="password" autoComplete="current-password" required /></label>
+      <button disabled={busy} type="submit">Entrar</button>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      <Link href="/cadastre-se">Cadastre-se</Link>
+      <Link href="/ativar">Usar senha temporária</Link>
     </form>
   );
 }

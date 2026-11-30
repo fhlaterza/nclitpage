@@ -4,6 +4,14 @@ import bcrypt from 'bcryptjs';
 // 1. Criação do schema
 const UserSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true },
+  fullName: String,
+  cpf: String,
+  requestedCompany: String,
+  status: { type: String, enum: ["pending", "invited", "active"] },
+  companyId: mongoose.Schema.Types.ObjectId,
+  receiptSentAt: Date,
+  invitationDigest: String,
+  invitationExpiresAt: Date,
   password: { type: String, required: true },
 }, {
   timestamps: true
