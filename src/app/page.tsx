@@ -58,8 +58,18 @@ export default function Home() {
         </section>
 
         <section id="about" className={`${styles.section} ${styles.about}`} aria-labelledby="about-title">
-          <h2 id="about-title">Sobre a NCL IT</h2>
-          <p>A NCL IT é uma consultoria de tecnologia com experiência em desenvolvimento de software e gestão de TI para operações logísticas. Trabalhamos com sua equipe para entender os processos, definir prioridades e acompanhar a implementação.</p>
+          <div>
+            <h2 id="about-title">Sobre a NCL IT</h2>
+            <p>A NCL IT é uma consultoria de tecnologia com experiência em desenvolvimento de software e gestão de TI para operações logísticas. Trabalhamos com sua equipe para entender os processos, definir prioridades e acompanhar a implementação.</p>
+          </div>
+          <Image
+            className={styles.collaborationImage}
+            src="/images/colaboracao-ncl-it.webp"
+            alt="Três profissionais trabalhando juntos em um notebook"
+            width={960}
+            height={720}
+            sizes="(max-width: 820px) 92vw, (max-width: 1200px) 52vw, 640px"
+          />
         </section>
 
         <section id="contact" className={`${styles.section} ${styles.contact}`} aria-labelledby="contact-title">

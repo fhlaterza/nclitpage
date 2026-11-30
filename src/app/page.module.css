@@ -131,7 +131,15 @@
   border-top: 1px solid var(--border);
 }
 
-.about p { max-width: 62ch; color: var(--muted); }
+.about { align-items: center; }
+.about p { max-width: 62ch; margin-top: 1rem; color: var(--muted); }
+
+.collaborationImage {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 1.25rem;
+}
 .contact { grid-template-columns: 1fr auto; align-items: center; }
 .contact p { margin-top: 0.75rem; color: var(--muted); }
 
