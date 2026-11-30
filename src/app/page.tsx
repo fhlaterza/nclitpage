@@ -1,7 +1,11 @@
 import Image from "next/image";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faEnvelope, faPhone } from "@fortawesome/free-solid-svg-icons";
 import Header from "./components/Header/Header";
 import Footer from "./components/Footer/Footer";
 import styles from "./page.module.css";
+
+const contactIconStyle = { width: "1em", height: "1em", marginInlineEnd: "0.5em", verticalAlign: "-0.125em" };
 
 const services = [
   { title: "Desenvolvimento sob medida", description: "Aplicações e ferramentas para digitalizar processos e atender às necessidades específicas da sua operação." },
@@ -59,8 +63,14 @@ export default function Home() {
           </div>
           <address>
             <a className={styles.button} href="https://wa.me/5511966113531">Conversar pelo WhatsApp</a>
-            <a href="mailto:ncl_it@nclit.com.br">ncl_it@nclit.com.br</a>
-            <a href="tel:+5511966113531">+55 11 96611-3531</a>
+            <a href="mailto:ncl_it@nclit.com.br">
+              <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" style={contactIconStyle} />
+              ncl_it@nclit.com.br
+            </a>
+            <a href="tel:+5511966113531">
+              <FontAwesomeIcon icon={faPhone} aria-hidden="true" style={contactIconStyle} />
+              +55 11 96611-3531
+            </a>
           </address>
         </section>
       </main>
