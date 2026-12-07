@@ -5,15 +5,21 @@ import { CLIENT_COOKIE } from '@/lib/client-session';
 import { signToken } from '@/lib/auth';
 
 export async function POST(req: Request) {
-  await connectToDatabase();
-
   const body = await req.json().catch(() => null);
   const { email, password } = body ?? {};
   if (typeof email !== 'string' || typeof password !== 'string') {
     return NextResponse.json({ error: 'Credenciais inválidas' }, { status: 401 });
   }
 
-  const user = await User.findOne({ email: email.trim() }).collation({ locale: 'en', strength: 2 });
+  let user;
+  try {
+    await connectToDatabase();
+    user = await User.findOne({ email: email.trim() }).collation({ locale: 'en', strength: 2 });
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException;
+    console.error('Login: falha ao acessar MongoDB', { name: failure.name, code: failure.code });
+    return NextResponse.json({ error: 'Não foi possível conectar ao banco de dados. Verifique a configuração do MongoDB.' }, { status: 503 });
+  }
   if (!user || (user.status && user.status !== 'active') || !(await user.comparePassword(password))) {
     return NextResponse.json({ error: 'Credenciais inválidas' }, { status: 401 });
   }

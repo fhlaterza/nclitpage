@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ServiceInvoices from "./ServiceInvoices";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import styles from "./CustomerArea.module.css";
@@ -286,7 +287,7 @@ export function Dashboard() {
         })}>Sair</button>
       </div>
       <Feedback {...action} />
-      {session.admin && <Administration />}
+      {session.admin && <><Administration /><ServiceInvoices /></>}
       {session.linked && <Invoices />}
       {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}
     </div>

@@ -20,7 +20,10 @@ export default function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))),
       });
-      if (!response.ok) throw new Error((await response.json()).error || "Não foi possível entrar.");
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(typeof payload?.error === "string" ? payload.error : "Não foi possível entrar. Verifique se o servidor está disponível.");
+      }
       router.replace("/cliente");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível entrar.");
