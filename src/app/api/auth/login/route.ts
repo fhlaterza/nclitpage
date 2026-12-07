@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import User from '@/models/User';
-import { CLIENT_COOKIE } from '@/lib/client-session';
+import { adminSessionProof, CLIENT_COOKIE, isAdministrator } from '@/lib/client-session';
 import { signToken } from '@/lib/auth';
 
 export async function POST(req: Request) {
@@ -24,7 +24,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Credenciais inválidas' }, { status: 401 });
   }
 
-  const token = signToken({ id: user._id, email: user.email });
+  const token = signToken({
+    id: user._id,
+    email: user.email,
+    ...(isAdministrator(user) ? { adminProof: adminSessionProof(user.password) } : {}),
+  });
 
   const response = NextResponse.json({ token }, { headers: { 'Cache-Control': 'no-store' } });
   response.cookies.set(CLIENT_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 3600, path: '/' });
