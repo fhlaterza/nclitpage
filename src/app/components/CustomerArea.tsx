@@ -11,8 +11,8 @@ import type { FormEvent } from "react";
 import styles from "./CustomerArea.module.css";
 
 type Company = { _id: string; name: string; cnpjs: string[]; apiEnabled?: boolean; ncl?: boolean };
-type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string };
-type Session = { permissions: Permission[]; admin: boolean; legacyNcl: boolean; companies: Company[]; linked: boolean; name: string };
+type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string; accessProfileId?: string };
+type Session = { permissions: Permission[]; admin: boolean; canManageEmail: boolean; legacyNcl: boolean; companies: Company[]; linked: boolean; name: string };
 type Invoice = { issuer: string; key: string };
 type InvoiceWithXml = Invoice & { xml: string };
 
@@ -110,6 +110,8 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
   const [data, setData] = useState<AdministrationData>();
   const [selected, setSelected] = useState("");
   const [roleId, setRoleId] = useState("");
+  const [userView, setUserView] = useState<"register" | "lookup" | "approval">("register");
+  const [selectedUserId, setSelectedUserId] = useState("");
   const [scope, setScope] = useState<Scope>("company");
   const [initialError, setInitialError] = useState("");
   const action = useAction();
@@ -130,6 +132,7 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
       await reload();
       if (endpoint === "empresa" || endpoint === "vincular-empresas") await onCompaniesChange?.();
       if (endpoint === "empresa") { form.reset(); setSelected(""); }
+      if (endpoint === "criar-usuario") { form.reset(); setUserView("approval"); }
       return result;
     });
   }
@@ -138,6 +141,7 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
   const company = data.companies.find(item => item._id === selected);
   const fiscal = data.fiscal.find(item => item._id === "company:" + selected);
   const role = data.roles.find(item => item._id === roleId);
+  const selectedUser = data.active.find(user => user._id === selectedUserId);
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
@@ -230,7 +234,12 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
         </form>}
       </section>}
       {section === "users" && <>
-      <section className={styles.panel}>
+      <nav aria-label="Gestão de usuários">
+        <button type="button" aria-pressed={userView === "register"} onClick={() => setUserView("register")}>Cadastro</button>{" "}
+        <button type="button" aria-pressed={userView === "lookup"} onClick={() => setUserView("lookup")}>Consulta</button>{" "}
+        <button type="button" aria-pressed={userView === "approval"} onClick={() => setUserView("approval")}>Validação e ativação</button>
+      </nav>
+      {userView === "register" && <section className={styles.panel}>
         <h2>Cadastrar usuário</h2>
         <form className={styles.form} onSubmit={event => submit(event, "criar-usuario")}>
           <label>Nome completo<input name="fullName" required maxLength={150} /></label>
@@ -239,21 +248,25 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
           <label>Empresa informada<input name="company" required maxLength={150} /></label>
           <button disabled={action.busy}>Cadastrar para aprovação</button>
         </form>
-      </section>
-      <section className={styles.panel}>
-        <h2>Vínculos de usuários</h2>
-        {data.active.length ? <div className={styles.stack}>{data.active.map(user => <form key={user._id} className={styles.form}
+      </section>}
+      {userView === "lookup" && <section className={styles.panel}>
+        <h2>Consultar usuário</h2>
+        {data.active.length ? <label>Usuário<select value={selectedUserId} onChange={event => setSelectedUserId(event.target.value)}>
+          <option value="">Selecione um usuário ativo</option>
+          {data.active.map(user => <option key={user._id} value={user._id}>{user.email}</option>)}
+        </select></label> : <p>Nenhum usuário ativo.</p>}
+        {selectedUser && <form key={selectedUser._id} className={styles.form}
           onSubmit={event => submit(event, "vincular-empresas")}>
-          <h3>{user.fullName || user.email}</h3>
-          <input type="hidden" name="userId" value={user._id} />
-          <label>Empresas vinculadas<select name="companyIds" multiple key={(user.companyIds ?? [user.companyId]).join(",")}
-            defaultValue={user.companyIds ?? (user.companyId ? [user.companyId] : [])}>
+          <h3>{selectedUser.fullName || selectedUser.email}</h3>
+          <input type="hidden" name="userId" value={selectedUser._id} />
+          <label>Empresas vinculadas<select name="companyIds" multiple key={(selectedUser.companyIds ?? [selectedUser.companyId]).join(",")}
+            defaultValue={selectedUser.companyIds ?? (selectedUser.companyId ? [selectedUser.companyId] : [])}>
             {data.companies.map(company => <option key={company._id} value={company._id}>{company.name}</option>)}
           </select></label>
           <button disabled={action.busy}>Salvar vínculos</button>
-        </form>)}</div> : <p>Nenhum usuário ativo.</p>}
-      </section>
-      <section className={styles.panel}>
+        </form>}
+      </section>}
+      {userView === "approval" && <section className={styles.panel}>
         <h2>Usuários aguardando validação ou ativação</h2>
         {data.pending.length === 0 && <p>Nenhuma solicitação pendente.</p>}
         <div className={styles.stack}>
@@ -266,11 +279,15 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
                 <option value="">Selecione a empresa</option>
                 {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
               </select></label>
+              {data.roles.length > 0 && <label>Perfil de acesso<select name="profileId" defaultValue={user.accessProfileId ?? ""}>
+                <option value="">Cliente padrão</option>
+                {data.roles.map(item => <option key={item._id} value={item._id}>{item.name} · {item.scope === "ncl" ? "NCL" : "empresa"}</option>)}
+              </select></label>}
               <button disabled={action.busy || data.companies.length === 0}>{user.status === "invited" ? "Reenviar nova senha temporária" : "Aprovar e enviar senha temporária"}</button>
             </form>
           </article>)}
         </div>
-      </section></>}
+      </section>}</>}
     </div>
   );
 }
@@ -381,6 +398,44 @@ function Invoices({ companyId }: { companyId: string }) {
   );
 }
 
+type EmailSettings = { provider: "resend"; from: string; hasKey: boolean; editable: boolean };
+
+function EmailAdministration() {
+  const [settings, setSettings] = useState<EmailSettings>();
+  const [error, setError] = useState("");
+  const action = useAction();
+  useEffect(() => {
+    void api<EmailSettings>("servico-email").then(setSettings).catch(err => setError(err.message));
+  }, []);
+
+  if (!settings) return <p role={error ? "alert" : "status"}>{error || "Carregando configuração de e-mail..."}</p>;
+  return <section className={styles.panel}>
+    <p>Esta configuração vale para os convites e avisos de cadastro da Área do Cliente. Use um remetente autorizado no Resend.</p>
+    {!settings.editable && <p role="alert">A edição depende da chave de proteção no servidor.</p>}
+    <form className={styles.form} onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const values = Object.fromEntries(new FormData(form));
+      void action.run(async () => {
+        const result = await post<{ message: string }>("servico-email", values);
+        form.reset();
+        setSettings(await api<EmailSettings>("servico-email"));
+        return result;
+      });
+    }}>
+      <label>Serviço<select name="provider" defaultValue={settings.provider}><option value="resend">Resend</option></select></label>
+      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} required maxLength={254}
+        placeholder="E-mail autorizado no Resend" /></label>
+      <label>Chave da API<input name="apiKey" type="password" autoComplete="new-password" maxLength={253}
+        required={!settings.hasKey} placeholder={settings.hasKey ? "Deixe em branco para manter a chave atual" : ""} /></label>
+      <button disabled={action.busy || !settings.editable}>Salvar configuração</button>
+      <button type="button" disabled={action.busy || !settings.hasKey || !settings.from}
+        onClick={() => void action.run(() => post<{ message: string }>("teste-email", {}))}>Enviar teste para meu e-mail</button>
+      <Feedback {...action} />
+    </form>
+  </section>;
+}
+
 export function Dashboard() {
   const [session, setSession] = useState<Session>();
   const [companyId, setCompanyId] = useState("");
@@ -432,6 +487,7 @@ export function Dashboard() {
         administration={session.admin ? {
           users: <Administration section="users" onCompaniesChange={refreshCompanies} />,
           profiles: <Administration section="profiles" />,
+          email: session.canManageEmail ? <EmailAdministration /> : undefined,
           companies: <Administration section="companies" onCompaniesChange={refreshCompanies} activeCompanyId={selected?._id}
             canManageCertificate={hasPermission(session.permissions, "certificate")} />,
         } : undefined}

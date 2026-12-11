@@ -13,6 +13,7 @@ import { connectToDatabase } from "@/lib/db";
 import { canAccess, clientSession, CLIENT_COOKIE, linkedCompanies, requestedCompany } from "@/lib/client-session";
 import { fiscalProfiles } from "@/lib/nfse-access";
 import { sendCustomerEmail } from "@/lib/customer-email";
+import { customerEmailCredentials, customerEmailStatus, saveCustomerEmailSettings } from "@/lib/customer-email-settings";
 
 type Context = { params: Promise<{ action: string }> };
 type Fields = Record<string, unknown>;
@@ -100,19 +101,35 @@ async function saveCompany(values: Fields) {
   return company ? json({ message: "Empresa atualizada." }) : fail("Empresa não encontrada.", 404);
 }
 
-async function approve(values: Fields) {
+async function approve(values: Fields, canAssignProfile: boolean) {
   const id = field(values.userId);
   const companyId = field(values.companyId);
   if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(companyId) || !await Company.exists({ _id: companyId })) {
     return fail("Selecione uma empresa cadastrada.", 400);
   }
+  const profileId = field(values.profileId);
+  if (values.profileId !== undefined && !canAssignProfile) return fail("Atribuição de perfil sem permissão.", 403);
+  if (profileId && !await portalProfiles().findOne({ _id: profileId }, { projection: { _id: 1 } })) {
+    return fail("Selecione um perfil válido.", 400);
+  }
+  if (!await customerEmailCredentials()) {
+    return fail("O envio de convites está indisponível. Confira a configuração em Administração → Serviço de e-mail.", 503);
+  }
   const temporary = randomBytes(24).toString("base64url");
   const invitationDigest = digest(temporary);
-  const user = await User.findOneAndUpdate({ _id: id, status: { $in: ["pending", "invited"] } }, {
-    companyId, status: "invited", invitationDigest, invitationExpiresAt: new Date(Date.now() + 86400000),
+  const user = await User.findOneAndUpdate({ _id: id, status: { $in: ["pending", "invited"] },
+    ...(!canAssignProfile ? { accessProfileId: { $exists: false } } : {}) }, {
+    $set: { companyId, status: "invited", invitationDigest, invitationExpiresAt: new Date(Date.now() + 86400000),
+      ...(profileId ? { accessProfileId: profileId } : {}) },
+    ...(values.profileId === "" ? { $unset: { accessProfileId: 1 } } : {}),
   });
   if (!user) return fail("Solicitação não encontrada ou já ativada.", 404);
-  await sendCustomerEmail(user.email, "approved", "ativacao/" + invitationDigest, temporary);
+  try {
+    await sendCustomerEmail(user.email, "approved", "ativacao/" + invitationDigest, temporary);
+  } catch {
+    console.error("Falha no envio de convite da Área do Cliente.");
+    return fail("Não foi possível confirmar o envio da senha temporária. Use Reenviar na tela de validação.", 503);
+  }
   return json({ message: "Senha temporária enviada." });
 }
 
@@ -172,8 +189,11 @@ export async function GET(request: NextRequest, context: Context) {
       const accessible = companies
         .map(company => ({ ...company, ncl: !!ncl?.issuerCnpj && company.cnpjs.includes(ncl.issuerCnpj) }))
         .filter(company => admin || !company.ncl);
-      return json({ admin, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
+      return json({ admin, canManageEmail: session.owner, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
         name: user.fullName || user.email, linked: accessible.length > 0 });
+    }
+    if (action === "servico-email") {
+      return session.owner ? json(await customerEmailStatus()) : fail("Acesso restrito à conta principal.", 403);
     }
     if (action === "administracao") {
       const section = request.nextUrl.searchParams.get("secao");
@@ -182,11 +202,12 @@ export async function GET(request: NextRequest, context: Context) {
       const [companies, pending, active, fiscal, roles] = await Promise.all([
         Company.find().select("name cnpjs apiEnabled").sort("name").lean(),
         permission === "users" ? User.find({ status: { $in: ["pending", "invited"] } })
-          .select("fullName cpf email requestedCompany status companyId").sort("createdAt").lean() : [],
+          .select("fullName cpf email requestedCompany status companyId accessProfileId").sort("createdAt").lean() : [],
         permission !== "accessCompanies" ? User.find({ $or: [{ status: "active" }, ...(session.owner ? [{ _id: user._id }] : [])] })
           .select("fullName email companyId companyIds accessProfileId").sort("fullName").lean() : [],
         permission === "profiles" ? fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray() : [],
-        permission === "profiles" ? portalProfiles().find().sort({ name: 1 }).toArray() : [],
+        permission === "profiles" || (permission === "users" && canAccess(session, "profiles"))
+          ? portalProfiles().find().sort({ name: 1 }).toArray() : [],
       ]);
       return json({ companies, pending, active, fiscal, roles });
     }
@@ -234,8 +255,27 @@ export async function POST(request: NextRequest, context: Context) {
     if (!session.admin || request.headers.get("sec-fetch-site") !== "same-origin") return fail("Acesso restrito ao administrador.", 403);
     const values = await request.json().catch(() => null);
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
+    if (action === "servico-email" || action === "teste-email") {
+      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
+      if (action === "teste-email") {
+        try {
+          await sendCustomerEmail(session.user.email, "test", "teste-email/" + randomUUID());
+          return json({ message: "O serviço de e-mail aceitou o envio de teste para o seu endereço." });
+        } catch {
+          return fail("O teste falhou. Confira a chave do Resend e se o remetente está autorizado.", 502);
+        }
+      }
+      const from = field(values.from);
+      const apiKey = field(values.apiKey);
+      if (values.provider !== "resend" || from.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)
+          || (apiKey && !/^re_[A-Za-z0-9_-]{1,250}$/.test(apiKey))) {
+        return fail("Confira o remetente e a chave do Resend.", 400);
+      }
+      const error = await saveCustomerEmailSettings(from, apiKey);
+      return error ? fail(error, 400) : json({ message: "Configuração de e-mail salva." });
+    }
     if (action === "empresa" && canAccess(session, "accessCompanies")) return await saveCompany(values);
-    if (action === "aprovar" && canAccess(session, "users")) return await approve(values);
+    if (action === "aprovar" && canAccess(session, "users")) return await approve(values, canAccess(session, "profiles"));
     if (action === "criar-usuario" && canAccess(session, "users")) return await register(values, false);
     if (action === "vincular-empresas" && canAccess(session, "users")) {
       const id = field(values.userId);
