@@ -1,21 +1,42 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { businessDate, descriptionFor, previousMonth, type BillingCustomer } from "@/lib/nfse-profile";
+import { businessDate, descriptionFor, previousMonth, type BillingCustomer, type IssuerSettings } from "@/lib/nfse-profile";
 import styles from "./CustomerArea.module.css";
+import FiscalCertificate from "./FiscalCertificate";
+import FiscalIssuer from "./FiscalIssuer";
+import FiscalApi from "./FiscalApi";
 
-type Entry = { customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string };
-type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[] };
+type Entry = { _id: string; requestId?: string; competence?: string; customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string;
+  cancellation?: { code: string; registeredAt: string } };
+type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string };
+type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api";
 
-async function loadHistory(): Promise<History> {
-  const response = await fetch("/api/nfse", { cache: "no-store" });
+async function loadHistory(query = ""): Promise<History> {
+  const response = await fetch("/api/nfse" + query, { cache: "no-store" });
   if (!response.ok) throw new Error("Não foi possível carregar as emissões.");
   return response.json();
 }
 
-export default function ServiceInvoices() {
+function cancellationLabel(event: NonNullable<Entry["cancellation"]>) {
+  const label = event.code === "105102" ? "Cancelada por substituição" : "Cancelada";
+  const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
+  return `${label} · ${date.format(new Date(event.registeredAt))} (Brasília)`;
+}
+
+export default function ServiceInvoices({ client = false }: { client?: boolean }) {
+  const [menu, setMenu] = useState<Menu>(client ? "companies" : "issue");
+  const [companyCnpj, setCompanyCnpj] = useState("");
+  const [companySearch, setCompanySearch] = useState("");
+  const [archiveConfirm, setArchiveConfirm] = useState(false);
+  const [observations, setObservations] = useState("");
+  const [lookupKey, setLookupKey] = useState("");
+  const [lookupResult, setLookupResult] = useState<Entry[]>();
+  const [page, setPage] = useState(0);
   const [customer, setCustomer] = useState("");
   const [reference, setReference] = useState(() => previousMonth(businessDate()));
+  const [competence, setCompetence] = useState(() => businessDate());
+  const [requestId, setRequestId] = useState("");
   const [due, setDue] = useState("");
   const [amount, setAmount] = useState("");
   const [hours, setHours] = useState("");
@@ -28,7 +49,14 @@ export default function ServiceInvoices() {
   const [descriptionMessage, setDescriptionMessage] = useState("");
   const [recoveryKeys, setRecoveryKeys] = useState<Record<string, string>>({});
   const customers = history?.customers ?? [];
-  const selected = customers.find(item => item.cnpj === customer);
+  const activeCustomers = customers.filter(item => !item.inactive);
+  const selected = activeCustomers.find(item => item.cnpj === customer);
+  const company = customers.find(item => item.cnpj === companyCnpj);
+  const searchedCompanies = customers.filter(item => {
+    const query = companySearch.trim().toLocaleLowerCase("pt-BR");
+    const cnpj = query.replace(/[.\/-]/g, "");
+    return item.name.toLocaleLowerCase("pt-BR").includes(query) || (cnpj !== "" && item.cnpj.includes(cnpj));
+  });
   const variable = selected?.hourlyRate != null;
   const grossUp = selected?.grossUp ?? 0;
   const gross = Number(hours) * Number(rate) / (1 - grossUp);
@@ -38,9 +66,11 @@ export default function ServiceInvoices() {
     setAmount(item.fixedAmount?.toFixed(2) ?? "");
     setRate(item.hourlyRate?.toString() ?? "");
     setDescription(descriptionFor(item, reference, due));
+    setObservations(item.observations ?? "");
     setDescriptionMessage("");
   }
-  const locked = history?.records.some(entry => entry.customer === customer && entry.reference === reference && entry.state !== "rejected");
+  const locked = history?.records.some(entry => entry.state !== "rejected" &&
+    (client ? entry.requestId === requestId : entry.customer === customer && entry.reference === reference));
 
   function updateTemplate(nextReference: string, nextDue: string) {
     if (selected && nextReference && description === descriptionFor(selected, reference, due)) {
@@ -55,7 +85,7 @@ export default function ServiceInvoices() {
     void loadHistory().then(data => {
       if (!active) return;
       setHistory(data);
-      const item = data.customers[0];
+      const item = data.customers.find(customer => !customer.inactive);
       if (!item) return;
       const initialReference = previousMonth(businessDate());
       setCustomer(item.cnpj);
@@ -63,13 +93,14 @@ export default function ServiceInvoices() {
       setAmount(item.fixedAmount?.toFixed(2) ?? "");
       setRate(item.hourlyRate?.toString() ?? "");
       setDescription(descriptionFor(item, initialReference, ""));
+      setObservations(item.observations ?? "");
     }).catch((error: Error) => {
       if (active) setMessage(error.message);
     });
     return () => { active = false; };
   }, []);
 
-  async function send(body: object) {
+  async function send(body: { action: string; accessKey?: string; [field: string]: unknown }) {
     setBusy(true);
     setConfirm(false);
     setMessage("");
@@ -78,33 +109,126 @@ export default function ServiceInvoices() {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const result = await response.json();
-      setMessage(response.ok ? `NFS-e autorizada. Chave: ${result.accessKey}` : result.error);
-      setHistory(await loadHistory());
+      if (response.ok && body.action === "issue") setRequestId("");
+      setMessage(response.ok ? (result.message ?? `NFS-e autorizada. Chave: ${result.accessKey}`) : result.error);
+      setHistory(await loadHistory("?page=" + page));
+      if (response.ok && body.action === "syncCancellation" && body.accessKey && (menu === "lookup" || menu === "cancel")) {
+        const refreshed = await loadHistory("?key=" + encodeURIComponent(body.accessKey));
+        setLookupResult(refreshed.records);
+      }
     } catch {
-      setMessage("Falha de comunicação. Atualize o histórico antes de transmitir novamente.");
+      setMessage(body.action === "syncCancellation" ? "Não foi possível atualizar a consulta no histórico." :
+        "Falha de comunicação. Atualize o histórico antes de transmitir novamente.");
     } finally {
       setBusy(false);
     }
   }
 
+  async function saveCompany(body: Record<string, unknown>) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/nfse", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        setMessage(result?.error ?? "Não foi possível salvar o cadastro fiscal.");
+        return;
+      }
+      setArchiveConfirm(false);
+      if (body.action === "create") setCompanyCnpj(String(body.cnpj));
+      setHistory(await loadHistory("?page=" + page));
+      setMessage(body.action === "archive" ? "Empresa excluída da emissão. O histórico foi preservado." : "Cadastro fiscal salvo.");
+    } catch {
+      setMessage("Não foi possível confirmar o cadastro. Atualize a página para conferir.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function consult() {
+    setBusy(true);
+    setMessage("");
+    setLookupResult(undefined);
+    try {
+      const data = await loadHistory("?key=" + encodeURIComponent(lookupKey.trim().toUpperCase()));
+      setLookupResult(data.records);
+    } catch {
+      setMessage("Não foi possível consultar a chave.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePage(next: number) {
+    setBusy(true);
+    setMessage("");
+    try {
+      setHistory(await loadHistory("?page=" + next));
+      setPage(next);
+    } catch {
+      setMessage("Não foi possível carregar o histórico.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const menus: { id: Menu; label: string }[] = [
+    { id: "companies", label: "Cadastro de empresas" },
+    { id: "issue", label: "Emissão" },
+    { id: "lookup", label: "Consulta" },
+    { id: "history", label: "Histórico de emissões" },
+    { id: "cancel", label: "Cancelamento" },
+    { id: "certificate", label: "Certificado digital" },
+    ...(client ? [{ id: "issuer" as const, label: "Dados do emissor" }, { id: "api" as const, label: "API e Swagger" }] : []),
+  ];
+
+  function cancellationAction(entry: Entry) {
+    if (!entry.accessKey || entry.state !== "issued") return null;
+    if (entry.cancellation) return <a href={`/api/nfse?format=cancellation&key=${entry.accessKey}`}>Baixar XML do cancelamento</a>;
+    return <button type="button" disabled={busy || !history?.environment} onClick={() => void send({
+      action: "syncCancellation", environment: history?.environment, accessKey: entry.accessKey,
+    })}>Consultar cancelamento na SEFIN</button>;
+  }
+
   return (
     <section className={styles.stack}>
-      <h2>Emissão de NFS-e</h2>
+      <h2>NFS-e</h2>
+      <nav className={styles.fiscalNav} aria-label="Navegação fiscal">
+        {menus.map(item => <button key={item.id} type="button" aria-pressed={menu === item.id} disabled={busy}
+          onClick={() => {
+            setMenu(item.id);
+            setConfirm(false);
+            setArchiveConfirm(false);
+            setMessage("");
+            setLookupResult(undefined);
+            if (item.id === "issue" && !selected && activeCustomers[0]) selectCustomer(activeCustomers[0]);
+          }}>{item.label}</button>)}
+      </nav>
+      {menu === "certificate" && <FiscalCertificate />}
+      {menu === "api" && <FiscalApi />}
+      {menu === "issuer" && history && <FiscalIssuer issuer={history.issuer} cnpj={history.issuerCnpj} onSave={issuer =>
+        setHistory(current => current ? { ...current, issuer } : current)} />}
       {history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
         history.environment === "test" ? "Ambiente de testes · sem valor fiscal" :
         "Transmissão indisponível até a configuração do certificado digital e do ambiente."}</p>}
-      {selected ? <form className={styles.form} onSubmit={event => { event.preventDefault(); setConfirm(true); }}>
+      {menu === "issue" && (selected ? <form className={styles.form} onSubmit={event => { event.preventDefault(); if (client && !requestId) setRequestId(crypto.randomUUID()); setConfirm(true); }}>
         <fieldset className={styles.stack} disabled={busy || confirm}>
           <label>Tomador por CNPJ <select value={customer} onChange={event => {
-            const item = customers.find(entry => entry.cnpj === event.target.value);
+            const item = activeCustomers.find(entry => entry.cnpj === event.target.value);
             if (item) selectCustomer(item);
           }}>
-            {customers.map(item => <option key={item.cnpj} value={item.cnpj}>{item.name} · {item.cnpj}</option>)}
+            {activeCustomers.map(item => <option key={item.cnpj} value={item.cnpj}>{item.name} · {item.cnpj}</option>)}
           </select></label>
           <p>{selected.schedule} · {selected.phone} · {selected.email}</p>
+          {selected.address && <p>{selected.address.street}, {selected.address.number} · {selected.address.district} · CEP {selected.address.postalCode}</p>}
+          {client ? <label>Data de competência<input type="date" required max={businessDate()} value={competence}
+            onChange={event => setCompetence(event.target.value)} /></label> : <>
           <label>Mês de referência do serviço <input type="month" required value={reference}
             max={businessDate().slice(0, 7)} onChange={event => updateTemplate(event.target.value, due)} /></label>
-          <p>Competência fiscal igual à data da emissão em Brasília.</p>
+          <p>Competência fiscal igual à data da emissão em Brasília.</p></>}
           {variable && <>
             <label>Vencimento na descrição <input type="date" value={due} onChange={event => updateTemplate(reference, event.target.value)} /></label>
             <div className={styles.rows}>
@@ -119,52 +243,144 @@ export default function ServiceInvoices() {
             onChange={event => setAmount(event.target.value)} /></label>
           <label>Descrição do serviço <textarea required rows={7} maxLength={2000} value={description}
             onChange={event => { setDescription(event.target.value); setDescriptionMessage(""); }} /></label>
-          <button type="button" disabled={!reference} onClick={() => {
+          {!client && <button type="button" disabled={!reference} onClick={() => {
             const template = descriptionFor(selected, reference, due);
             setDescriptionMessage(description === template ? "A descrição padrão já está aplicada." : "Descrição padrão aplicada.");
             setDescription(template);
           }}>
             Aplicar descrição do cliente
-          </button>
+          </button>}
+          <label>Informações complementares da NFS-e <textarea rows={4} maxLength={2000} value={observations}
+            onChange={event => setObservations(event.target.value)} /></label>
           {descriptionMessage && <p role="status">{descriptionMessage}</p>}
           <button type="submit">Revisar transmissão</button>
         </fieldset>
         {confirm && <div className={styles.stack}>
-          <p>{selected.name} · {reference} · {Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
+          <p>{selected.name} · {client ? competence : reference} · {Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
           <p style={{ whiteSpace: "pre-wrap" }}>{description}</p>
+          {observations && <p><strong>Informações complementares</strong> · {observations}</p>}
           {!history?.environment && <p>Configure o certificado e o ambiente para transmitir.</p>}
-          {locked && <p>Já existe uma emissão autorizada ou pendente para este tomador e mês.</p>}
-          <button type="button" disabled={!history?.environment || locked} onClick={() => void send({
-            action: "issue", environment: history?.environment, customer, reference, amount: Math.round(Number(amount) * 100), description,
+          {client && !history?.issuer && <p>Preencha os dados do emissor antes de transmitir.</p>}
+          {locked && <p>Já existe uma emissão autorizada ou pendente. Confira o histórico.</p>}
+          <button type="button" disabled={busy || !history?.environment || locked || (client && !history.issuer)} onClick={() => void send({
+            action: "issue", environment: history?.environment, customer, reference: client ? competence.slice(0, 7) : reference,
+            ...(client ? { requestId, competence } : {}), amount: Math.round(Number(amount) * 100), description, observations,
           })}>Confirmar transmissão</button>
           <button type="button" onClick={() => setConfirm(false)}>Voltar para edição</button>
         </div>}
-      </form> : history && <p>Cadastro fiscal e tomadores indisponíveis.</p>}
-      {message && <p role="status">{message}</p>}
-      {!!history?.records.length && <div className={styles.stack}>
-        <h3>Histórico de emissões</h3>
-        {history.records.map(entry => <div className={styles.rows} key={entry.customer + entry.reference}>
-          <span>{customers.find(item => item.cnpj === entry.customer)?.name} · {entry.reference}</span>
-          {entry.state === "issued" && entry.accessKey && <>
+      </form> : history && <p>Cadastre uma empresa ativa para emitir NFS-e.</p>)}
+      {menu === "companies" && <section className={styles.panel}>
+        <h3>Cadastro fiscal de empresas</h3>
+        <div className={styles.form}>
+          <label>Buscar por nome ou CNPJ <input type="search" value={companySearch}
+            onChange={event => setCompanySearch(event.target.value)} /></label>
+          <label>Empresa <select value={companyCnpj} onChange={event => {
+            setCompanyCnpj(event.target.value);
+            setArchiveConfirm(false);
+          }}>
+            <option value="">Incluir empresa</option>
+            {company && !searchedCompanies.includes(company) && <option value={company.cnpj}>{company.name} · {company.cnpj}</option>}
+            {searchedCompanies.map(item => <option key={item.cnpj} value={item.cnpj}>
+              {item.name} · {item.cnpj}{item.inactive ? " · Excluída da emissão" : ""}
+            </option>)}
+          </select></label>
+          <a href="https://www.gov.br/pt-br/servicos/consultar-cadastro-nacional-de-pessoas-juridicas" target="_blank" rel="noreferrer">
+            Consultar CNPJ na Receita Federal
+          </a>
+        </div>
+        <form key={companyCnpj} className={styles.form} onSubmit={event => {
+          event.preventDefault();
+          const fields = Object.fromEntries(new FormData(event.currentTarget));
+          const cnpj = company?.cnpj ?? String(fields.cnpj).replace(/[.\/\s-]/g, "");
+          void saveCompany({ ...fields, cnpj, action: company ? "update" : "create" });
+        }}>
+          <fieldset className={styles.stack} disabled={busy || archiveConfirm}>
+            <label>CNPJ <input name="cnpj" inputMode="numeric" required readOnly={!!company}
+              defaultValue={company?.cnpj} maxLength={18} /></label>
+            <label>Razão social <input name="name" required maxLength={150} defaultValue={company?.name} /></label>
+            <label>Telefone <input name="phone" type="tel" required defaultValue={company?.phone} /></label>
+            <label>E-mail <input name="email" type="email" required maxLength={80} defaultValue={company?.email} /></label>
+            <label>Código IBGE do município <input name="municipalityCode" inputMode="numeric"
+              pattern="[0-9]{7}" required defaultValue={company?.address?.municipalityCode} /></label>
+            <label>CEP <input name="postalCode" inputMode="numeric" pattern="[0-9]{5}-?[0-9]{3}"
+              required defaultValue={company?.address?.postalCode} /></label>
+            <label>Logradouro <input name="street" required maxLength={255} defaultValue={company?.address?.street} /></label>
+            <label>Número <input name="number" required maxLength={60} defaultValue={company?.address?.number} /></label>
+            <label>Complemento <input name="complement" maxLength={156} defaultValue={company?.address?.complement} /></label>
+            <label>Bairro <input name="district" required maxLength={60} defaultValue={company?.address?.district} /></label>
+            <label>Observação padrão para a NFS-e <textarea rows={4} name="observations" maxLength={2000} defaultValue={company?.observations} /></label>
+            <button type="submit">{company?.inactive ? "Salvar e reativar" : "Salvar empresa"}</button>
+          </fieldset>
+        </form>
+        {company && !company.inactive && (archiveConfirm ? <div className={styles.stack}>
+          <p>Excluir {company.name} da lista de emissão? As notas permanecem no histórico.</p>
+          <div className={styles.rows}>
+            <button type="button" disabled={busy} onClick={() => void saveCompany({ action: "archive", cnpj: company.cnpj })}>Confirmar exclusão</button>
+            <button type="button" disabled={busy} onClick={() => setArchiveConfirm(false)}>Voltar</button>
+          </div>
+        </div> : <button type="button" disabled={busy} onClick={() => setArchiveConfirm(true)}>Excluir da emissão</button>)}
+      </section>}
+      {(menu === "lookup" || menu === "cancel") && <section className={styles.panel}>
+        <h3>{menu === "lookup" ? "Consultar NFS-e" : "Cancelamento de NFS-e"}</h3>
+        <form className={styles.form} onSubmit={event => { event.preventDefault(); void consult(); }}>
+          <label>Chave de acesso <input value={lookupKey} required maxLength={50} pattern="[A-Za-z0-9]{50}"
+            onChange={event => { setLookupKey(event.target.value); setLookupResult(undefined); }} /></label>
+          <button disabled={busy}>Buscar no histórico</button>
+        </form>
+        {lookupResult?.length === 0 && <p>Chave não encontrada nas emissões deste ambiente.</p>}
+        {lookupResult?.map(entry => <div key={entry.accessKey} className={styles.stack}>
+          <p>{customers.find(item => item.cnpj === entry.customer)?.name ?? entry.customer} · {entry.reference} · {entry.cancellation ? cancellationLabel(entry.cancellation) : entry.state === "issued" ? "Autorizada no histórico" : entry.state}</p>
+          {entry.accessKey && menu === "lookup" && <div className={styles.rows}>
             <a href={`/api/nfse?format=xml&key=${entry.accessKey}`}>Baixar XML</a>
             <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar DANFSe em PDF</a>
+          </div>}
+          {menu === "cancel" && entry.accessKey && <p><strong>Chave da nota</strong> · {entry.accessKey}</p>}
+          {cancellationAction(entry)}
+        </div>)}
+        {menu === "lookup" && history?.environment !== "test" && <p>
+          <a href="https://www.nfse.gov.br/ConsultaPublica/" target="_blank" rel="noreferrer">Consultar situação no Portal Nacional</a>
+        </p>}
+        {menu === "cancel" && history?.environment !== "test" && <p>
+          O cancelamento fiscal é feito no Portal Nacional. Acesse as notas emitidas, localize a chave e revise a solicitação antes de confirmar.
+          {" "}<a href="https://www.nfse.gov.br/EmissorNacional" target="_blank" rel="noreferrer">Abrir Emissor Nacional</a>
+        </p>}
+        {menu === "cancel" && history?.environment === "test" && <p>
+          <a href="https://www.producaorestrita.nfse.gov.br/EmissorNacional" target="_blank" rel="noreferrer">Abrir Emissor Nacional de testes</a>
+        </p>}
+      </section>}
+      {message && <p role="status">{message}</p>}
+      {menu === "history" && history && <div className={styles.stack}>
+        <h3>Histórico de emissões</h3>
+        {history.records.map(entry => <div className={styles.rows} key={entry._id}>
+          <span>{customers.find(item => item.cnpj === entry.customer)?.name ?? entry.customer} · {entry.reference}</span>
+          {entry.state === "issued" && entry.accessKey && <>
+            <span>{entry.cancellation ? cancellationLabel(entry.cancellation) : "Autorizada no histórico"}</span>
+            <a href={`/api/nfse?format=xml&key=${entry.accessKey}`}>Baixar XML</a>
+            <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar DANFSe em PDF</a>
+            {cancellationAction(entry)}
           </>}
           {entry.state === "rejected" && <span>Rejeitada · {entry.error}</span>}
           {entry.state === "pending" && <>
             <label>Chave de acesso do portal (opcional) <input
-              value={recoveryKeys[entry.customer + entry.reference] ?? ""}
+              value={recoveryKeys[entry._id] ?? ""}
               maxLength={50}
               disabled={busy || confirm}
               onChange={event => setRecoveryKeys(keys => ({
-                ...keys, [entry.customer + entry.reference]: event.target.value,
+                ...keys, [entry._id]: event.target.value,
               }))}
             /></label>
             <button type="button" disabled={busy || confirm} onClick={() => void send({
               action: "recover", environment: history.environment, customer: entry.customer, reference: entry.reference,
-              accessKey: recoveryKeys[entry.customer + entry.reference],
+              requestId: entry.requestId,
+              accessKey: recoveryKeys[entry._id],
             })}>Consultar emissão pendente</button>
           </>}
         </div>)}
+        <div className={styles.rows}>
+          <button type="button" disabled={busy || page === 0} onClick={() => void changePage(page - 1)}>Anterior</button>
+          <span>Página {page + 1}</span>
+          <button type="button" disabled={busy || !history.hasMore} onClick={() => void changePage(page + 1)}>Próxima</button>
+        </div>
       </div>}
     </section>
   );
