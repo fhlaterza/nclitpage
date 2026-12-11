@@ -98,7 +98,7 @@ type AdministrationData = {
   fiscal: { _id: string; issuerCnpj: string; enabled?: boolean }[];
 };
 
-function Administration() {
+function Administration({ section }: { section: "users" | "profiles" | "companies" }) {
   const [data, setData] = useState<AdministrationData>();
   const [selected, setSelected] = useState("");
   const [initialError, setInitialError] = useState("");
@@ -126,9 +126,21 @@ function Administration() {
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
-      <section className={styles.panel}>
-        <h2>Empresas com acesso à área do cliente</h2>
-        <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
+      {section !== "users" && <section className={styles.panel}>
+        <h2>{section === "companies" ? "Empresas com acesso à Área do Cliente" : "Perfis de acesso"}</h2>
+        {section === "profiles" && <>
+          <dl>
+            <dt><strong>Administrador</strong></dt>
+            <dd>Gerencia os acessos e as emissões da NCL.</dd>
+            <dt><strong>Cliente</strong></dt>
+            <dd>Acessa os dados da empresa vinculada. A liberação fiscal habilita emissão, certificado e integrações.</dd>
+          </dl>
+          <label>Empresa <select value={selected} onChange={event => setSelected(event.target.value)}>
+            <option value="">Selecione a empresa</option>
+            {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select></label>
+        </>}
+        {section === "companies" && <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
           <label>Empresa<select name="id" value={selected} onChange={event => setSelected(event.target.value)}>
             <option value="">Cadastrar nova empresa</option>
             {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
@@ -137,8 +149,8 @@ function Administration() {
           {company && <p>CNPJs vinculados: {company.cnpjs.join(", ")}</p>}
           <label>{company ? "CNPJs a adicionar" : "CNPJs"}<textarea name="cnpjs" placeholder="Um CNPJ completo por linha" required /></label>
           <button disabled={action.busy}>Salvar empresa</button>
-        </form>
-        {company && <form key={company._id} className={styles.form} onSubmit={event => submit(event, "perfil-fiscal")}>
+        </form>}
+        {section === "profiles" && company && <form key={company._id} className={styles.form} onSubmit={event => submit(event, "perfil-fiscal")}>
           <h3>Perfil fiscal da empresa</h3>
           <input type="hidden" name="companyId" value={company._id} />
           <label>CNPJ emissor<select name="issuerCnpj" defaultValue={fiscal?.issuerCnpj}>
@@ -151,8 +163,8 @@ function Administration() {
           </select></label>
           <button disabled={action.busy}>Salvar perfil fiscal</button>
         </form>}
-      </section>
-      <section className={styles.panel}>
+      </section>}
+      {section === "users" && <><section className={styles.panel}>
         <h2>Usuários ativos com perfil de cliente</h2>
         {data.active.length ? <ul>{data.active.map(user => <li key={user._id}>
           {user.fullName || user.email} · {user.email} · {data.companies.find(item => item._id === user.companyId)?.name ?? "Sem empresa"}
@@ -175,7 +187,7 @@ function Administration() {
             </form>
           </article>)}
         </div>
-      </section>
+      </section></>}
     </div>
   );
 }
@@ -314,9 +326,15 @@ export function Dashboard() {
         })}>Sair</button>
       </div>
       <Feedback {...action} />
-      {session.admin && <ServiceInvoices administration={<Administration />} />}
-      {!session.admin && session.fiscal && <ServiceInvoices client />}
-      {session.linked && <Invoices />}
+      <ServiceInvoices
+        fiscal={session.admin || session.fiscal}
+        administration={session.admin ? {
+          users: <Administration section="users" />,
+          profiles: <Administration section="profiles" />,
+          companies: <Administration section="companies" />,
+        } : undefined}
+        documents={session.linked ? <Invoices /> : undefined}
+      />
       {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}
     </div>
   );

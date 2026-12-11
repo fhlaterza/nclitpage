@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { businessDate, descriptionFor, previousMonth, type BillingCustomer, type IssuerSettings } from "@/lib/nfse-profile";
 import styles from "./CustomerArea.module.css";
 import FiscalCertificate from "./FiscalCertificate";
@@ -10,7 +10,8 @@ import FiscalApi from "./FiscalApi";
 type Entry = { _id: string; requestId?: string; competence?: string; customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string;
   cancellation?: { code: string; registeredAt: string } };
 type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string };
-type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "administration";
+type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "users" | "profiles" | "faq" | "support" | "documents";
+type MenuGroup = { label: string; items: { id: Menu; label: string }[] };
 
 async function loadHistory(query = ""): Promise<History> {
   const response = await fetch("/api/nfse" + query, { cache: "no-store" });
@@ -24,8 +25,22 @@ function cancellationLabel(event: NonNullable<Entry["cancellation"]>) {
   return `${label} · ${date.format(new Date(event.registeredAt))} (Brasília)`;
 }
 
-export default function ServiceInvoices({ client = false, administration }: { client?: boolean; administration?: ReactNode }) {
-  const [menu, setMenu] = useState<Menu>(client ? "companies" : "issue");
+export default function ServiceInvoices({ fiscal, administration, documents }: {
+  fiscal: boolean;
+  administration?: { users: ReactNode; profiles: ReactNode; companies: ReactNode };
+  documents?: ReactNode;
+}) {
+  const client = !administration;
+  const [menu, setMenu] = useState<Menu>(fiscal ? "issue" : documents ? "documents" : "faq");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sectionTitle = useRef<HTMLHeadingElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    sectionTitle.current?.focus();
+    moveFocus.current = false;
+  }, [menu]);
   const [companyCnpj, setCompanyCnpj] = useState("");
   const [companySearch, setCompanySearch] = useState("");
   const [archiveConfirm, setArchiveConfirm] = useState(false);
@@ -81,6 +96,7 @@ export default function ServiceInvoices({ client = false, administration }: { cl
   }
 
   useEffect(() => {
+    if (!fiscal) return;
     let active = true;
     void loadHistory().then(data => {
       if (!active) return;
@@ -98,7 +114,7 @@ export default function ServiceInvoices({ client = false, administration }: { cl
       if (active) setMessage(error.message);
     });
     return () => { active = false; };
-  }, []);
+  }, [fiscal]);
 
   async function send(body: { action: string; accessKey?: string; [field: string]: unknown }) {
     setBusy(true);
@@ -175,16 +191,38 @@ export default function ServiceInvoices({ client = false, administration }: { cl
     }
   }
 
-  const menus: { id: Menu; label: string }[] = [
-    { id: "companies", label: "Cadastro de empresas" },
-    { id: "issue", label: "Emissão" },
-    { id: "lookup", label: "Consulta" },
-    { id: "history", label: "Histórico de emissões" },
-    { id: "cancel", label: "Cancelamento" },
-    { id: "certificate", label: "Certificado digital" },
-    ...(administration ? [{ id: "administration" as const, label: "Administração" }] : []),
-    ...(client ? [{ id: "issuer" as const, label: "Dados do emissor" }, { id: "api" as const, label: "API e Swagger" }] : []),
-  ];
+  const groups: MenuGroup[] = [];
+  if (fiscal) {
+    groups.push({ label: "Cadastros", items: [
+      ...(administration ? [{ id: "users" as const, label: "Usuários" }, { id: "profiles" as const, label: "Perfis" }] : []),
+      { id: "companies", label: "Empresas" },
+      { id: "certificate", label: "Certificados" },
+      ...(client ? [{ id: "issuer" as const, label: "Dados do emissor" }] : []),
+    ] });
+    groups.push({ label: "NFS-e", items: [
+      { id: "issue", label: "Emissão de NFS-e" },
+      { id: "lookup", label: "Consulta NFS-e" },
+      { id: "history", label: "Histórico de Emissões" },
+      { id: "cancel", label: "Cancelamento" },
+    ] });
+    if (client) groups.push({ label: "Integrações", items: [{ id: "api", label: "Meu Swagger" }] });
+  }
+  if (documents) groups.push({ label: "Documentos", items: [{ id: "documents", label: "XML de NF-e e NFC-e" }] });
+  groups.push({ label: "Ajuda", items: [{ id: "faq", label: "FAQ" }, { id: "support", label: "Suporte" }] });
+  const currentLabel = groups.flatMap(group => group.items).find(item => item.id === menu)?.label;
+  const showsEnvironment = menu === "issue" || menu === "lookup" || menu === "history" || menu === "cancel";
+
+  function openSection(next: Menu) {
+    if (next !== menu) moveFocus.current = true;
+    else sectionTitle.current?.focus();
+    setMenu(next);
+    setMenuOpen(false);
+    setConfirm(false);
+    setArchiveConfirm(false);
+    setMessage("");
+    setLookupResult(undefined);
+    if (next === "issue" && !selected && activeCustomers[0]) selectCustomer(activeCustomers[0]);
+  }
 
   function cancellationAction(entry: Entry) {
     if (!entry.accessKey || entry.state !== "issued") return null;
@@ -196,24 +234,59 @@ export default function ServiceInvoices({ client = false, administration }: { cl
 
   return (
     <section className={styles.stack}>
-      <h2>NFS-e</h2>
-      <nav className={styles.fiscalNav} aria-label="Navegação fiscal">
-        {menus.map(item => <button key={item.id} type="button" aria-pressed={menu === item.id} disabled={busy}
-          onClick={() => {
-            setMenu(item.id);
-            setConfirm(false);
-            setArchiveConfirm(false);
-            setMessage("");
-            setLookupResult(undefined);
-            if (item.id === "issue" && !selected && activeCustomers[0]) selectCustomer(activeCustomers[0]);
-          }}>{item.label}</button>)}
-      </nav>
-      {menu === "administration" && administration}
+      <div className={styles.menuHeader} onKeyDown={event => {
+        if (event.key === "Escape" && menuOpen) {
+          setMenuOpen(false);
+          menuButton.current?.focus();
+        }
+      }}>
+        <div className={styles.rows}>
+          <button type="button" ref={menuButton} className={styles.menuToggle} aria-expanded={menuOpen}
+            aria-controls="client-menu" onClick={() => setMenuOpen(open => !open)}>
+            <span aria-hidden="true">☰</span> Menu
+          </button>
+          <h2 ref={sectionTitle} tabIndex={-1}>{currentLabel}</h2>
+        </div>
+        <nav id="client-menu" className={styles.clientMenu} aria-label="Menu da Área do Cliente" hidden={!menuOpen}>
+          {menuOpen && groups.map(group => <details key={group.label} open={group.items.some(item => item.id === menu)}>
+            <summary>{group.label}</summary>
+            <ul>
+              {group.items.map(item => <li key={item.id}>
+                <button type="button" aria-current={menu === item.id ? "page" : undefined} disabled={busy}
+                  onClick={() => openSection(item.id)}>{item.label}</button>
+              </li>)}
+            </ul>
+          </details>)}
+        </nav>
+      </div>
+      {menu === "users" && administration?.users}
+      {menu === "profiles" && administration?.profiles}
+      {menu === "documents" && documents}
+      {menu === "faq" && <section className={styles.panel}>
+        {fiscal && <>
+          <details><summary>O que preciso para emitir NFS-e?</summary>
+            <p>Confira os dados do emissor, cadastre o tomador e mantenha um certificado válido. Revise os dados da nota antes de confirmar a transmissão.</p>
+          </details>
+          <details><summary>Onde baixo o XML e o PDF?</summary>
+            <p>Abra Consulta NFS-e ou Histórico de Emissões e localize a nota autorizada.</p>
+          </details>
+          <details><summary>Como registro um cancelamento?</summary>
+            <p>Solicite o cancelamento no Portal Nacional e use a consulta de cancelamento para atualizar o histórico.</p>
+          </details>
+        </>}
+        <details><summary>Como habilito o acesso fiscal?</summary>
+          <p>A administração precisa vincular sua conta à empresa e liberar o perfil fiscal.</p>
+        </details>
+      </section>}
+      {menu === "support" && <section className={styles.panel}>
+        <p>Fale com a NCL IT por e-mail.</p>
+        <a href="mailto:ncl_it@nclit.com.br">ncl_it@nclit.com.br</a>
+      </section>}
       {menu === "certificate" && <FiscalCertificate />}
       {menu === "api" && <FiscalApi />}
       {menu === "issuer" && history && <FiscalIssuer issuer={history.issuer} cnpj={history.issuerCnpj} onSave={issuer =>
         setHistory(current => current ? { ...current, issuer } : current)} />}
-      {menu !== "administration" && history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
+      {showsEnvironment && history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
         history.environment === "test" ? "Ambiente de testes · sem valor fiscal" :
         "Transmissão indisponível até a configuração do certificado digital e do ambiente."}</p>}
       {menu === "issue" && (selected ? <form className={styles.form} onSubmit={event => { event.preventDefault(); if (client && !requestId) setRequestId(crypto.randomUUID()); setConfirm(true); }}>
@@ -271,8 +344,9 @@ export default function ServiceInvoices({ client = false, administration }: { cl
           <button type="button" onClick={() => setConfirm(false)}>Voltar para edição</button>
         </div>}
       </form> : history && <p>Cadastre uma empresa ativa para emitir NFS-e.</p>)}
+      {menu === "companies" && administration?.companies}
       {menu === "companies" && <section className={styles.panel}>
-        <h3>Cadastro fiscal de empresas</h3>
+        <h3>Tomadores das NFS-e</h3>
         <div className={styles.form}>
           <label>Buscar por nome ou CNPJ <input type="search" value={companySearch}
             onChange={event => setCompanySearch(event.target.value)} /></label>
@@ -350,7 +424,7 @@ export default function ServiceInvoices({ client = false, administration }: { cl
           <a href="https://www.producaorestrita.nfse.gov.br/EmissorNacional" target="_blank" rel="noreferrer">Abrir Emissor Nacional de testes</a>
         </p>}
       </section>}
-      {menu !== "administration" && message && <p role="status">{message}</p>}
+      {message && (showsEnvironment || menu === "companies") && <p role="status">{message}</p>}
       {menu === "history" && history && <div className={styles.stack}>
         <h3>Histórico de emissões</h3>
         {history.records.map(entry => <div className={styles.rows} key={entry._id}>
