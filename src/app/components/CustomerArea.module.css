@@ -50,6 +50,9 @@
 .list { margin: 0; padding-left: 1.25rem; }
 .list li { padding-block: 0.35rem; }
 .rows { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.fiscalNav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.fiscalNav button[aria-pressed="false"] { background: #f1e8f8; color: #2b1940; }
+.fiscalNav button[aria-pressed="true"] { font-weight: 700; }
 .error { color: #a11d47; }
 .table { overflow-x: auto; }
 .table table { width: 100%; border-collapse: collapse; }

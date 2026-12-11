@@ -8,6 +8,7 @@ import Company from "@/models/CustomerCompany";
 import Invoice from "@/models/CustomerInvoice";
 import { connectToDatabase } from "@/lib/db";
 import { clientSession, CLIENT_COOKIE } from "@/lib/client-session";
+import { fiscalAccessForSession, fiscalProfiles } from "@/lib/nfse-access";
 import { sendCustomerEmail } from "@/lib/customer-email";
 
 type Context = { params: Promise<{ action: string }> };
@@ -150,15 +151,17 @@ export async function GET(request: NextRequest, context: Context) {
     const session = await clientSession(request);
     if (!session) return fail("Entre na Área do Cliente.", 401);
     const { user, admin } = session;
-    if (action === "sessao") return json({ admin, name: user.fullName || user.email, linked: Boolean(user.companyId) });
+    if (action === "sessao") return json({ admin, fiscal: Boolean(await fiscalAccessForSession(session)), name: user.fullName || user.email, linked: Boolean(user.companyId) });
     if (action === "administracao") {
       if (!admin) return fail("Acesso restrito ao administrador.", 403);
-      const [companies, pending] = await Promise.all([
+      const [companies, pending, active, fiscal] = await Promise.all([
         Company.find().select("name cnpjs").sort("name").lean(),
         User.find({ status: { $in: ["pending", "invited"] } })
           .select("fullName cpf email requestedCompany status companyId").sort("createdAt").lean(),
+        User.find({ status: "active" }).select("fullName email companyId").sort("fullName").lean(),
+        fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray(),
       ]);
-      return json({ companies, pending });
+      return json({ companies, pending, active, fiscal });
     }
     if (action !== "xml") return fail("Página não encontrada.", 404);
     const company = user.companyId ? await Company.findById(user.companyId).select("cnpjs") : null;
@@ -204,6 +207,31 @@ export async function POST(request: NextRequest, context: Context) {
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
     if (action === "empresa") return await saveCompany(values);
     if (action === "aprovar") return await approve(values);
+    if (action === "perfil-fiscal") {
+      if (request.headers.get("sec-fetch-site") !== "same-origin") return fail("Origem da solicitação inválida.", 403);
+      const companyId = field(values.companyId);
+      const issuerCnpj = field(values.issuerCnpj);
+      if (!mongoose.isValidObjectId(companyId) || !await Company.exists({ _id: companyId })) {
+        return fail("Selecione uma empresa cadastrada.", 400);
+      }
+      const _id = "company:" + companyId;
+      if (values.enabled === "off") {
+        await fiscalProfiles().updateOne({ _id }, { $set: { enabled: false }, $unset: { apiDigest: "", apiExpiresAt: "" } });
+        return json({ message: "Acesso fiscal desativado." });
+      }
+      if (values.enabled !== "on" || !/^\d{14}$/.test(issuerCnpj) ||
+          !await Company.exists({ _id: companyId, cnpjs: issuerCnpj })) {
+        return fail("Selecione um CNPJ da empresa para habilitar o acesso fiscal.", 400);
+      }
+      const ncl = await fiscalProfiles().findOne({ _id: "billing" }, { projection: { issuerCnpj: 1 } });
+      if (!ncl?.issuerCnpj || issuerCnpj === ncl.issuerCnpj) return fail("O perfil fiscal da NCL é reservado à administração.", 409);
+      const existing = await fiscalProfiles().findOne({ _id }, { projection: { issuerCnpj: 1 } });
+      if (existing && existing.issuerCnpj !== issuerCnpj) return fail("Use o CNPJ emissor já vinculado ao perfil.", 409);
+      await fiscalProfiles().updateOne({ _id, issuerCnpj }, {
+        $set: { enabled: true }, $setOnInsert: { municipalRegistration: "", customers: [] },
+      }, { upsert: true });
+      return json({ message: "Acesso fiscal da empresa habilitado." });
+    }
     return fail("Página não encontrada.", 404);
   } catch (error) {
     return failed(action, error);

@@ -8,7 +8,7 @@ import styles from "./CustomerArea.module.css";
 
 type Company = { _id: string; name: string; cnpjs: string[] };
 type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string };
-type Session = { admin: boolean; linked: boolean; name: string };
+type Session = { admin: boolean; fiscal: boolean; linked: boolean; name: string };
 type Invoice = { issuer: string; key: string };
 type InvoiceWithXml = Invoice & { xml: string };
 
@@ -91,13 +91,20 @@ export function AccountForm({ mode }: { mode: "registration" | "activation" }) {
   );
 }
 
+type AdministrationData = {
+  companies: Company[];
+  pending: Pending[];
+  active: Pick<Pending, "_id" | "fullName" | "email" | "companyId">[];
+  fiscal: { _id: string; issuerCnpj: string; enabled?: boolean }[];
+};
+
 function Administration() {
-  const [data, setData] = useState<{ companies: Company[]; pending: Pending[] }>();
+  const [data, setData] = useState<AdministrationData>();
   const [selected, setSelected] = useState("");
   const [initialError, setInitialError] = useState("");
   const action = useAction();
   const reload = useCallback(async () => {
-    setData(await api<{ companies: Company[]; pending: Pending[] }>("administracao"));
+    setData(await api<AdministrationData>("administracao"));
   }, []);
   useEffect(() => { void reload().catch(err => setInitialError(err.message)); }, [reload]);
 
@@ -115,11 +122,12 @@ function Administration() {
 
   if (!data) return <p role={initialError ? "alert" : "status"}>{initialError || "Carregando administração..."}</p>;
   const company = data.companies.find(item => item._id === selected);
+  const fiscal = data.fiscal.find(item => item._id === "company:" + selected);
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
       <section className={styles.panel}>
-        <h2>Empresas e CNPJs</h2>
+        <h2>Empresas com acesso à área do cliente</h2>
         <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
           <label>Empresa<select name="id" value={selected} onChange={event => setSelected(event.target.value)}>
             <option value="">Cadastrar nova empresa</option>
@@ -130,6 +138,25 @@ function Administration() {
           <label>{company ? "CNPJs a adicionar" : "CNPJs"}<textarea name="cnpjs" placeholder="Um CNPJ completo por linha" required /></label>
           <button disabled={action.busy}>Salvar empresa</button>
         </form>
+        {company && <form key={company._id} className={styles.form} onSubmit={event => submit(event, "perfil-fiscal")}>
+          <h3>Perfil fiscal da empresa</h3>
+          <input type="hidden" name="companyId" value={company._id} />
+          <label>CNPJ emissor<select name="issuerCnpj" defaultValue={fiscal?.issuerCnpj}>
+            {company.cnpjs.filter(cnpj => !fiscal || cnpj === fiscal.issuerCnpj).map(cnpj =>
+              <option key={cnpj} value={cnpj}>{cnpj}</option>)}
+          </select></label>
+          <label>Acesso fiscal<select key={String(fiscal?.enabled)} name="enabled" defaultValue={fiscal?.enabled ? "on" : "off"}>
+            <option value="off">Desativado</option>
+            <option value="on">Habilitado</option>
+          </select></label>
+          <button disabled={action.busy}>Salvar perfil fiscal</button>
+        </form>}
+      </section>
+      <section className={styles.panel}>
+        <h2>Usuários ativos com perfil de cliente</h2>
+        {data.active.length ? <ul>{data.active.map(user => <li key={user._id}>
+          {user.fullName || user.email} · {user.email} · {data.companies.find(item => item._id === user.companyId)?.name ?? "Sem empresa"}
+        </li>)}</ul> : <p>Nenhum usuário ativo.</p>}
       </section>
       <section className={styles.panel}>
         <h2>Usuários aguardando validação ou ativação</h2>
@@ -288,6 +315,7 @@ export function Dashboard() {
       </div>
       <Feedback {...action} />
       {session.admin && <><Administration /><ServiceInvoices /></>}
+      {!session.admin && session.fiscal && <ServiceInvoices client />}
       {session.linked && <Invoices />}
       {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}
     </div>

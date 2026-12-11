@@ -1,5 +1,6 @@
 ﻿import { apresentar, formatarPercentualOuTraco, prepararNFSe, renderizarDanfse } from "danfse-core";
 import { parseStringPromise } from "xml2js";
+import type { SituacaoNotaTipo } from "danfse-core";
 import type { Environment } from "./nfse-gateway";
 
 type AuthorizedXml = {
@@ -20,7 +21,7 @@ type AuthorizedXml = {
   };
 };
 
-export async function renderDanfse(xml: string, key: string, environment: Environment) {
+export async function renderDanfse(xml: string, key: string, environment: Environment, situation: SituacaoNotaTipo = "valida") {
   const parsed = await parseStringPromise(xml, { explicitArray: false }) as AuthorizedXml;
   const note = parsed.NFSe?.infNFSe;
   const declaration = note?.DPS?.infDPS;
@@ -28,12 +29,14 @@ export async function renderDanfse(xml: string, key: string, environment: Enviro
     throw new Error("O XML não corresponde à chave e ao ambiente da NFS-e.");
   }
 
-  const document = apresentar(prepararNFSe(xml, "valida"));
+  const document = apresentar(prepararNFSe(xml, situation));
   document.Canhoto.Visivel = true;
   document.Cabecalho.AmbienteGerador = note.ambGer ?? "-";
   document.Cabecalho.TipoAmbiente = declaration.tpAmb;
   document.Partes.Emitente.InscricaoMunicipal = note.emit?.IM ?? declaration.prest?.IM ?? "-";
-  if (note.cStat === "100") document.Acesso.Situacao = "NFS-e Gerada";
+  if (situation === "cancelada") document.Acesso.Situacao = "NFS-e Cancelada";
+  else if (situation === "substituida") document.Acesso.Situacao = "NFS-e Substituída";
+  else if (note.cStat === "100") document.Acesso.Situacao = "NFS-e Gerada";
 
   const simplesRate = declaration.valores?.trib?.totTrib?.pTotTribSN;
   if (simplesRate && /^\d+(\.\d+)?$/.test(simplesRate)) {
