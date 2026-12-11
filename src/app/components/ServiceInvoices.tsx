@@ -12,7 +12,7 @@ import { hasPermission, permissionGroups, type Permission } from "@/lib/portal-p
 type Entry = { _id: string; requestId?: string; competence?: string; customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string;
   cancellation?: { code: string; registeredAt: string } };
 type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string; issuerReady?: boolean; certificateValid?: boolean };
-type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "users" | "profiles" | "faq" | "support" | "documents" | "accessCompanies";
+type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "users" | "profiles" | "faq" | "support" | "documents" | "accessCompanies" | "email";
 type MenuGroup = { label: string; items: { id: Menu; label: string }[] };
 
 async function loadHistory(companyId: string | undefined, query = ""): Promise<History> {
@@ -33,7 +33,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
   apiEnabled: boolean;
   company?: { _id: string; name: string; cnpjs: string[] };
   permissions: Permission[];
-  administration?: { users: ReactNode; profiles: ReactNode; companies: ReactNode };
+  administration?: { users: ReactNode; profiles: ReactNode; companies: ReactNode; email?: ReactNode };
   documents?: ReactNode;
 }) {
   const client = !ncl;
@@ -50,6 +50,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
       return fiscal;
     }).map(item => ({ id: item.key, label: item.label })),
   })).filter(group => group.items.length > 0);
+  if (administration?.email) groups.push({ label: "Administração", items: [{ id: "email", label: "Serviço de e-mail" }] });
   const selectable = groups.flatMap(group => group.items);
   const available = selectable.map(item => item.id);
   const [selectedMenu, setMenu] = useState<Menu | undefined>(() => available.includes("issue") ? "issue" : available[0]);
@@ -268,6 +269,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
       </div>
       {menu === "users" && administration?.users}
       {menu === "profiles" && administration?.profiles}
+      {menu === "email" && administration?.email}
       {menu === "documents" && documents}
       {menu === "faq" && <section className={styles.panel}>
         {fiscal && <>

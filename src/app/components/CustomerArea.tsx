@@ -12,7 +12,7 @@ import styles from "./CustomerArea.module.css";
 
 type Company = { _id: string; name: string; cnpjs: string[]; apiEnabled?: boolean; ncl?: boolean };
 type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string; accessProfileId?: string };
-type Session = { permissions: Permission[]; admin: boolean; legacyNcl: boolean; companies: Company[]; linked: boolean; name: string };
+type Session = { permissions: Permission[]; admin: boolean; canManageEmail: boolean; legacyNcl: boolean; companies: Company[]; linked: boolean; name: string };
 type Invoice = { issuer: string; key: string };
 type InvoiceWithXml = Invoice & { xml: string };
 
@@ -398,6 +398,44 @@ function Invoices({ companyId }: { companyId: string }) {
   );
 }
 
+type EmailSettings = { provider: "resend"; from: string; hasKey: boolean; editable: boolean };
+
+function EmailAdministration() {
+  const [settings, setSettings] = useState<EmailSettings>();
+  const [error, setError] = useState("");
+  const action = useAction();
+  useEffect(() => {
+    void api<EmailSettings>("servico-email").then(setSettings).catch(err => setError(err.message));
+  }, []);
+
+  if (!settings) return <p role={error ? "alert" : "status"}>{error || "Carregando configuração de e-mail..."}</p>;
+  return <section className={styles.panel}>
+    <p>Esta configuração vale para os convites e avisos de cadastro da Área do Cliente. Use um remetente autorizado no Resend.</p>
+    {!settings.editable && <p role="alert">A edição depende da chave de proteção no servidor.</p>}
+    <form className={styles.form} onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const values = Object.fromEntries(new FormData(form));
+      void action.run(async () => {
+        const result = await post<{ message: string }>("servico-email", values);
+        form.reset();
+        setSettings(await api<EmailSettings>("servico-email"));
+        return result;
+      });
+    }}>
+      <label>Serviço<select name="provider" defaultValue={settings.provider}><option value="resend">Resend</option></select></label>
+      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} required maxLength={254}
+        placeholder="E-mail autorizado no Resend" /></label>
+      <label>Chave da API<input name="apiKey" type="password" autoComplete="new-password" maxLength={253}
+        required={!settings.hasKey} placeholder={settings.hasKey ? "Deixe em branco para manter a chave atual" : ""} /></label>
+      <button disabled={action.busy || !settings.editable}>Salvar configuração</button>
+      <button type="button" disabled={action.busy || !settings.hasKey || !settings.from}
+        onClick={() => void action.run(() => post<{ message: string }>("teste-email", {}))}>Enviar teste para meu e-mail</button>
+      <Feedback {...action} />
+    </form>
+  </section>;
+}
+
 export function Dashboard() {
   const [session, setSession] = useState<Session>();
   const [companyId, setCompanyId] = useState("");
@@ -449,6 +487,7 @@ export function Dashboard() {
         administration={session.admin ? {
           users: <Administration section="users" onCompaniesChange={refreshCompanies} />,
           profiles: <Administration section="profiles" />,
+          email: session.canManageEmail ? <EmailAdministration /> : undefined,
           companies: <Administration section="companies" onCompaniesChange={refreshCompanies} activeCompanyId={selected?._id}
             canManageCertificate={hasPermission(session.permissions, "certificate")} />,
         } : undefined}

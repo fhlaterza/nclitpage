@@ -12,7 +12,8 @@ import Invoice from "@/models/CustomerInvoice";
 import { connectToDatabase } from "@/lib/db";
 import { canAccess, clientSession, CLIENT_COOKIE, linkedCompanies, requestedCompany } from "@/lib/client-session";
 import { fiscalProfiles } from "@/lib/nfse-access";
-import { customerEmailConfigured, sendCustomerEmail } from "@/lib/customer-email";
+import { sendCustomerEmail } from "@/lib/customer-email";
+import { customerEmailCredentials, customerEmailStatus, saveCustomerEmailSettings } from "@/lib/customer-email-settings";
 
 type Context = { params: Promise<{ action: string }> };
 type Fields = Record<string, unknown>;
@@ -111,8 +112,8 @@ async function approve(values: Fields, canAssignProfile: boolean) {
   if (profileId && !await portalProfiles().findOne({ _id: profileId }, { projection: { _id: 1 } })) {
     return fail("Selecione um perfil válido.", 400);
   }
-  if (!customerEmailConfigured()) {
-    return fail("O envio de convites está indisponível. Falta configurar a chave e o remetente do serviço de e-mail.", 503);
+  if (!await customerEmailCredentials()) {
+    return fail("O envio de convites está indisponível. Confira a configuração em Administração → Serviço de e-mail.", 503);
   }
   const temporary = randomBytes(24).toString("base64url");
   const invitationDigest = digest(temporary);
@@ -188,8 +189,11 @@ export async function GET(request: NextRequest, context: Context) {
       const accessible = companies
         .map(company => ({ ...company, ncl: !!ncl?.issuerCnpj && company.cnpjs.includes(ncl.issuerCnpj) }))
         .filter(company => admin || !company.ncl);
-      return json({ admin, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
+      return json({ admin, canManageEmail: session.owner, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
         name: user.fullName || user.email, linked: accessible.length > 0 });
+    }
+    if (action === "servico-email") {
+      return session.owner ? json(await customerEmailStatus()) : fail("Acesso restrito à conta principal.", 403);
     }
     if (action === "administracao") {
       const section = request.nextUrl.searchParams.get("secao");
@@ -251,6 +255,25 @@ export async function POST(request: NextRequest, context: Context) {
     if (!session.admin || request.headers.get("sec-fetch-site") !== "same-origin") return fail("Acesso restrito ao administrador.", 403);
     const values = await request.json().catch(() => null);
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
+    if (action === "servico-email" || action === "teste-email") {
+      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
+      if (action === "teste-email") {
+        try {
+          await sendCustomerEmail(session.user.email, "test", "teste-email/" + randomUUID());
+          return json({ message: "O serviço de e-mail aceitou o envio de teste para o seu endereço." });
+        } catch {
+          return fail("O teste falhou. Confira a chave do Resend e se o remetente está autorizado.", 502);
+        }
+      }
+      const from = field(values.from);
+      const apiKey = field(values.apiKey);
+      if (values.provider !== "resend" || from.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)
+          || (apiKey && !/^re_[A-Za-z0-9_-]{1,250}$/.test(apiKey))) {
+        return fail("Confira o remetente e a chave do Resend.", 400);
+      }
+      const error = await saveCustomerEmailSettings(from, apiKey);
+      return error ? fail(error, 400) : json({ message: "Configuração de e-mail salva." });
+    }
     if (action === "empresa" && canAccess(session, "accessCompanies")) return await saveCompany(values);
     if (action === "aprovar" && canAccess(session, "users")) return await approve(values, canAccess(session, "profiles"));
     if (action === "criar-usuario" && canAccess(session, "users")) return await register(values, false);
