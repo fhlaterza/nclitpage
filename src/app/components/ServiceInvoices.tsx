@@ -147,7 +147,7 @@ export default function ServiceInvoices() {
           <span>{customers.find(item => item.cnpj === entry.customer)?.name} · {entry.reference}</span>
           {entry.state === "issued" && entry.accessKey && <>
             <a href={`/api/nfse?format=xml&key=${entry.accessKey}`}>Baixar XML</a>
-            <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar espelho em PDF</a>
+            <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar DANFSe em PDF</a>
           </>}
           {entry.state === "rejected" && <span>Rejeitada · {entry.error}</span>}
           {entry.state === "pending" && <>

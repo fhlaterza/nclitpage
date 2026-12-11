@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { clientSession } from "@/lib/client-session";
 import { businessDate, type BillingProfile } from "@/lib/nfse-profile";
 import { dps, gateway, issuedDocument, settings, validateCertificate } from "@/lib/nfse-gateway";
-import { renderInvoiceSummary } from "@/lib/nfse-pdf";
+import { renderDanfse } from "@/lib/nfse-pdf";
 import { logTransmission } from "@/lib/nfse-transmission-log";
 
 type Record = {
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
   const entry = await records().findOne({ _id: { $regex: `^${config.environment}:` }, accessKey: key, state: "issued" });
   if (!entry?.xml) return fail("Nota não encontrada.", 404);
   try {
-    const body = format === "xml" ? entry.xml : new Uint8Array(await renderInvoiceSummary(entry.xml, key, config.environment));
+    const body = format === "xml" ? entry.xml : new Uint8Array(await renderDanfse(entry.xml, key, config.environment));
     return new Response(body, { headers: {
       "Content-Type": format === "xml" ? "application/xml; charset=utf-8" : "application/pdf",
       "Content-Disposition": `attachment; filename="nfse-${key}.${format}"`,

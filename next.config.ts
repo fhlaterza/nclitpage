@@ -2,7 +2,10 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pdfkit"],
+  serverExternalPackages: ["danfse-core"],
+  outputFileTracingIncludes: {
+    "/api/nfse": ["./node_modules/danfse-core/dist/renderer/assets/logo-nfse.png"],
+  },
 
   // Configuração para Webpack (opcional)
   webpack: (config) => {
