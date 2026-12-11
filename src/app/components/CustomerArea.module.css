@@ -87,3 +87,6 @@
   padding-block: 0.25rem;
 }
 .permissionFields input[type="checkbox"] { width: auto; margin: 0; }
+
+.companySelector { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+.companySelector select { max-width: 100%; padding: 0.45rem; font: inherit; }

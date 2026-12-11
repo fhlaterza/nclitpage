@@ -1,6 +1,6 @@
 import { canAccess } from "@/lib/client-session";
 import type { NextRequest } from "next/server";
-import { fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
+import { ensureFiscalCompany, fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
 import { parseIssuerSettings } from "@/lib/nfse-profile";
 
 export async function PATCH(request: NextRequest) {
@@ -13,8 +13,9 @@ export async function PATCH(request: NextRequest) {
   if (!issuerSettings) {
     return Response.json({ error: "Confira os dados fiscais e confirme o enquadramento da emissão." }, { status: 400 });
   }
+  await ensureFiscalCompany(access.profileId, access.issuerCnpj);
   const result = await fiscalProfiles().updateOne({
-    _id: access.profileId, issuerCnpj: access.issuerCnpj, enabled: true,
+    _id: access.profileId, issuerCnpj: access.issuerCnpj,
   }, { $set: { issuerSettings, municipalRegistration: issuerSettings.municipalRegistration } });
   return result.matchedCount ? Response.json({ issuer: issuerSettings }) :
     Response.json({ error: "Perfil fiscal indisponível." }, { status: 409 });

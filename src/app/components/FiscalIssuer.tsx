@@ -1,10 +1,12 @@
 "use client";
 
+import { companyUrl } from "@/lib/company-url";
 import { useState, type FormEvent } from "react";
 import { issuerFields, type IssuerSettings } from "@/lib/nfse-profile";
 import styles from "./CustomerArea.module.css";
 
-export default function FiscalIssuer({ issuer, cnpj, onSave }: {
+export default function FiscalIssuer({ issuer, cnpj, companyId, onSave }: {
+  companyId?: string;
   issuer?: IssuerSettings; cnpj?: string; onSave: (issuer: IssuerSettings) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -16,7 +18,7 @@ export default function FiscalIssuer({ issuer, cnpj, onSave }: {
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch("/api/nfse/issuer", {
+      const response = await fetch(companyUrl("/api/nfse/issuer", companyId), {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...fields, confirmSimples: confirmSimples === "on" }),
       });

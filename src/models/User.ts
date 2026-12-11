@@ -10,6 +10,7 @@ const UserSchema = new mongoose.Schema({
   status: { type: String, enum: ["pending", "invited", "active"] },
   companyId: mongoose.Schema.Types.ObjectId,
   accessProfileId: String,
+  companyIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
   receiptSentAt: Date,
   invitationDigest: String,
   invitationExpiresAt: Date,

@@ -20,7 +20,7 @@ export function adminSessionProof(passwordHash: string) {
 
 export async function userAccess(user: { accessProfileId?: string | null; email: string; status?: string | null }) {
   if (isAdministrator(user)) return { owner: true, admin: true, permissions: defaultPermissions("ncl") };
-  if (!user.accessProfileId) return { owner: false, admin: false, permissions: defaultPermissions("company") };
+  if (!user.accessProfileId) return { owner: false, admin: false, permissions: defaultPermissions("company").filter(permission => permission !== "accessCompanies") };
   const role = await portalProfiles().findOne({ _id: user.accessProfileId });
   if (!role || (role.scope !== "ncl" && role.scope !== "company")) return { owner: false, admin: false, permissions: [] };
   return { owner: false, admin: role.scope === "ncl", permissions: parsePermissions(role.permissions, role.scope) ?? [] };
@@ -44,11 +44,23 @@ export async function clientSession(request: NextRequest) {
   }
   if (typeof id !== "string" || !mongoose.isValidObjectId(id)) return null;
   await connectToDatabase();
-  const user = await User.findById(id).select("email fullName status companyId accessProfileId password");
+  const user = await User.findById(id).select("email fullName status companyId companyIds accessProfileId password");
   if (!user || (user.status && user.status !== "active")) return null;
   const access = await userAccess(user);
   if (access.admin && (typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof)
     || !timingSafeEqual(Buffer.from(proof, "hex"), Buffer.from(adminSessionProof(user.password), "hex")))) return null;
-  const { email, fullName, companyId } = user;
-  return { user: { email, fullName, companyId, _id: user._id }, ...access };
+  const { email, fullName, companyId, companyIds } = user;
+  return { user: { email, fullName, companyId, companyIds, _id: user._id }, ...access };
+}
+
+
+export function linkedCompanies(user: { companyId?: unknown; companyIds?: unknown[] | null }) {
+  return [...new Set((user.companyIds ?? [user.companyId]).filter(Boolean).map(String))];
+}
+
+export function requestedCompany(request: NextRequest, user: Parameters<typeof linkedCompanies>[0]) {
+  const linked = linkedCompanies(user);
+  const selected = request.nextUrl.searchParams.get("empresa");
+  if (selected !== null) return linked.includes(selected) ? selected : null;
+  return linked.length === 1 ? linked[0] : null;
 }

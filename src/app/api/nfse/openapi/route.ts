@@ -103,52 +103,21 @@ const integrationCatalog: {
   methods: Record<string, object>;
 }[] = [];
 
-const siteEndpoints = {
-  "/api/auth/login": { post: {
-    ...portalOperation("Autenticar no site", "Cria a sessão do portal com usuário e senha."), security: [],
-    requestBody: body(object({ email: text, password: { ...text, format: "password" } }, ["email", "password"])),
-  } },
-  "/api/me": { get: {
-    ...portalOperation("Consultar identidade", "Retorna os dados do usuário para o token de login."),
-    security: [{ tokenDeLogin: [] }],
-  } },
-  "/api/cliente/{action}": {
-    parameters: [{ name: "action", in: "path", required: true, schema: text }],
-    get: portalOperation("Consultar informações do portal", "Ações existentes: sessao, administracao e xml."),
-    post: portalOperation("Operar o portal", "Ações existentes: cadastro, ativacao, sair, xml, empresa, aprovar, perfil-fiscal, perfil-usuario e atribuir-perfil."),
-  },
-  "/api/nfse/certificate": {
-    get: portalOperation("Consultar metadados do certificado", "Usa o certificado da NCL no escopo NCL, ou o da empresa vinculada no escopo da empresa."),
-    post: { ...portalOperation("Enviar certificado PFX", "Acesso limitado ao emissor do perfil e protegido pela sessão do site."),
-      requestBody: { required: true, content: { "multipart/form-data": { schema: object({
-        pfx: { ...text, format: "binary" }, password: { ...text, format: "password" }, environment,
-      }, ["pfx", "password", "environment"]) } } } },
-  },
-  "/api/nfse/issuer": {
-    patch: portalOperation("Salvar dados do emissor", "Disponível para o emissor no escopo da empresa."),
-  },
-  "/api/nfse/token": {
-    post: { ...portalOperation("Gerar ou revogar token", "Operação de sessão exclusiva da empresa vinculada."),
-      requestBody: body(object({ action: { ...text, enum: ["rotate", "revoke"] } }, ["action"])) },
-  },
-  "/api/nfse/openapi": { get: portalOperation("Obter o catálogo OpenAPI", "A especificação depende das permissões e do escopo do perfil.") },
-};
-
 export async function GET(request: NextRequest) {
   const access = await fiscalAccess(request, true);
   const headers = { "Cache-Control": "no-store" };
-  if (!access || !canAccess(access, "api")) return Response.json({ error: "Acesso à documentação sem permissão." }, { status: 403, headers });
+  if (!access || !access.apiEnabled || !canAccess(access, "api")) return Response.json({ error: "Acesso à documentação sem permissão." }, { status: 403, headers });
 
   const base = spec.paths["/api/nfse"];
   const actions = base.post.requestBody.content["application/json"].schema;
   const postOperations = [
-    ...(access.admin || canAccess(access, "issue") ? [actions.oneOf[0]] : []),
-    ...(access.admin || canAccess(access, "lookup") || canAccess(access, "history") ? [actions.oneOf[1]] : []),
-    ...(access.admin || canAccess(access, "cancel") ? [actions.oneOf[2]] : []),
+    ...(canAccess(access, "issue") ? [actions.oneOf[0]] : []),
+    ...(canAccess(access, "lookup") || canAccess(access, "history") ? [actions.oneOf[1]] : []),
+    ...(canAccess(access, "cancel") ? [actions.oneOf[2]] : []),
   ];
   const paths: Record<string, object> = {};
   const allowed = {
-    ...(access.admin || canAccess(access, "companies") || canAccess(access, "issue") ||
+    ...(canAccess(access, "companies") || canAccess(access, "issue") ||
       canAccess(access, "lookup") || canAccess(access, "history") || canAccess(access, "cancel") ? {
         get: { ...base.get, ...(access.admin ? { security: [...sessionSecurity, ...spec.security] } : {}) },
       } : {}),
@@ -161,21 +130,24 @@ export async function GET(request: NextRequest) {
         required: schema.required.filter(field => field !== "requestId" && field !== "competence"),
       })) : postOperations }),
     } } : {}),
-    ...(access.admin || canAccess(access, "companies") ? {
+    ...(canAccess(access, "companies") ? {
       patch: { ...base.patch, ...(access.admin ? { security: [...sessionSecurity, ...spec.security] } : {}) },
     } : {}),
   };
   if (Object.keys(allowed).length) paths["/api/nfse"] = allowed;
-  if (access.admin) Object.assign(paths, siteEndpoints);
+  if (!access.token && canAccess(access, "certificate")) paths["/api/nfse/certificate"] = {
+    get: portalOperation("Consultar metadados do certificado", "Certificado da empresa selecionada."),
+    post: portalOperation("Enviar certificado PFX", "Use a sessão do site e o certificado emitido para esta empresa."),
+  };
   for (const entry of integrationCatalog) {
-    if (access.admin || entry.audience === "all-companies" || entry.audience.includes(access.profileId)) {
+    if (entry.audience === "all-companies" || entry.audience.includes(access.profileId)) {
       paths[entry.path] = entry.methods;
     }
   }
   return Response.json({
     ...spec,
-    info: access.admin ? { ...spec.info, title: "Catálogo administrativo de APIs",
-      description: "Catálogo das rotas do portal, da NCL e das integrações de clientes. A documentação não concede acesso aos dados nem permite usar tokens de outras empresas." } : spec.info,
+    info: access.admin ? { ...spec.info, title: "API de NFS-e · NCL",
+      description: "Operações da NCL disponíveis para o seu perfil. Use a sessão do site." } : spec.info,
     paths,
   }, { headers });
 }

@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   }
   if (data?.get("environment") !== environment) return json({ error: "O ambiente mudou. Reabra o cadastro." }, 409);
 
-  const profile = await fiscalProfiles().findOne({ _id: access.profileId }, {
+  const profile = access.issuerCnpj ? { issuerCnpj: access.issuerCnpj } : await fiscalProfiles().findOne({ _id: access.profileId }, {
     projection: { issuerCnpj: 1 },
   });
   if (typeof profile?.issuerCnpj !== "string" || !/^\d{14}$/.test(profile.issuerCnpj)) {

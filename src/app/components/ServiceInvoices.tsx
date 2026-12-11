@@ -1,5 +1,6 @@
 "use client";
 
+import { companyUrl } from "@/lib/company-url";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { businessDate, descriptionFor, previousMonth, type BillingCustomer, type IssuerSettings } from "@/lib/nfse-profile";
 import styles from "./CustomerArea.module.css";
@@ -10,12 +11,12 @@ import { hasPermission, permissionGroups, type Permission } from "@/lib/portal-p
 
 type Entry = { _id: string; requestId?: string; competence?: string; customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string;
   cancellation?: { code: string; registeredAt: string } };
-type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string; issuerReady?: boolean };
+type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string; issuerReady?: boolean; certificateValid?: boolean };
 type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "users" | "profiles" | "faq" | "support" | "documents" | "accessCompanies";
 type MenuGroup = { label: string; items: { id: Menu; label: string }[] };
 
-async function loadHistory(query = ""): Promise<History> {
-  const response = await fetch("/api/nfse" + query, { cache: "no-store" });
+async function loadHistory(companyId: string | undefined, query = ""): Promise<History> {
+  const response = await fetch(companyUrl("/api/nfse" + query, companyId), { cache: "no-store" });
   if (!response.ok) throw new Error("Não foi possível carregar as emissões.");
   return response.json();
 }
@@ -26,17 +27,23 @@ function cancellationLabel(event: NonNullable<Entry["cancellation"]>) {
   return `${label} · ${date.format(new Date(event.registeredAt))} (Brasília)`;
 }
 
-export default function ServiceInvoices({ fiscal, permissions, administration, documents }: {
+export default function ServiceInvoices({ fiscal, permissions, administration, documents, company: tenant, ncl, apiEnabled }: {
   fiscal: boolean;
+  ncl: boolean;
+  apiEnabled: boolean;
+  company?: { _id: string; name: string; cnpjs: string[] };
   permissions: Permission[];
   administration?: { users: ReactNode; profiles: ReactNode; companies: ReactNode };
   documents?: ReactNode;
 }) {
-  const client = !administration;
+  const client = !ncl;
+  const companyId = tenant?._id;
   const groups: MenuGroup[] = permissionGroups.map(group => ({
     label: group.label, items: group.items.filter(item => {
       if (!hasPermission(permissions, item.key)) return false;
-      if (item.key === "users" || item.key === "profiles" || item.key === "accessCompanies") return !!administration;
+      if (item.key === "users" || item.key === "profiles") return !!administration;
+      if (item.key === "accessCompanies") return !!administration || !!tenant;
+      if (item.key === "api" && !apiEnabled) return false;
       if (item.key === "documents") return !!documents;
       if (item.key === "faq" || item.key === "support") return true;
       if (item.key === "issuer" && !client) return false;
@@ -114,7 +121,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
   useEffect(() => {
     if (!needsFiscalData) return;
     let active = true;
-    void loadHistory().then(data => {
+    void loadHistory(companyId).then(data => {
       if (!active) return;
       setHistory(data);
       const item = data.customers.find(customer => !customer.inactive);
@@ -130,22 +137,22 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
       if (active) setMessage(error.message);
     });
     return () => { active = false; };
-  }, [needsFiscalData]);
+  }, [needsFiscalData, companyId]);
 
   async function send(body: { action: string; accessKey?: string; [field: string]: unknown }) {
     setBusy(true);
     setConfirm(false);
     setMessage("");
     try {
-      const response = await fetch("/api/nfse", {
+      const response = await fetch(companyUrl("/api/nfse", companyId), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const result = await response.json();
       if (response.ok && body.action === "issue") setRequestId("");
       setMessage(response.ok ? (result.message ?? `NFS-e autorizada. Chave: ${result.accessKey}`) : result.error);
-      setHistory(await loadHistory("?page=" + page));
+      setHistory(await loadHistory(companyId, "?page=" + page));
       if (response.ok && body.action === "syncCancellation" && body.accessKey && (menu === "lookup" || menu === "cancel")) {
-        const refreshed = await loadHistory("?key=" + encodeURIComponent(body.accessKey));
+        const refreshed = await loadHistory(companyId, "?key=" + encodeURIComponent(body.accessKey));
         setLookupResult(refreshed.records);
       }
     } catch {
@@ -160,7 +167,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch("/api/nfse", {
+      const response = await fetch(companyUrl("/api/nfse", companyId), {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
@@ -171,7 +178,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
       }
       setArchiveConfirm(false);
       if (body.action === "create") setCompanyCnpj(String(body.cnpj));
-      setHistory(await loadHistory("?page=" + page));
+      setHistory(await loadHistory(companyId, "?page=" + page));
       setMessage(body.action === "archive" ? "Empresa excluída da emissão. O histórico foi preservado." : "Cadastro fiscal salvo.");
     } catch {
       setMessage("Não foi possível confirmar o cadastro. Atualize a página para conferir.");
@@ -185,7 +192,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
     setMessage("");
     setLookupResult(undefined);
     try {
-      const data = await loadHistory("?key=" + encodeURIComponent(lookupKey.trim().toUpperCase()));
+      const data = await loadHistory(companyId, "?key=" + encodeURIComponent(lookupKey.trim().toUpperCase()));
       setLookupResult(data.records);
     } catch {
       setMessage("Não foi possível consultar a chave.");
@@ -198,7 +205,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
     setBusy(true);
     setMessage("");
     try {
-      setHistory(await loadHistory("?page=" + next));
+      setHistory(await loadHistory(companyId, "?page=" + next));
       setPage(next);
     } catch {
       setMessage("Não foi possível carregar o histórico.");
@@ -224,9 +231,9 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
 
   function cancellationAction(entry: Entry) {
     if (!entry.accessKey || entry.state !== "issued") return null;
-    if (entry.cancellation) return <a href={`/api/nfse?format=cancellation&key=${entry.accessKey}`}>Baixar XML do cancelamento</a>;
+    if (entry.cancellation) return <a href={companyUrl(`/api/nfse?format=cancellation&key=${entry.accessKey}`, companyId)}>Baixar XML do cancelamento</a>;
     if (!available.includes("cancel")) return null;
-    return <button type="button" disabled={busy || !history?.environment} onClick={() => void send({
+    return <button type="button" disabled={busy || !history?.environment || !history.certificateValid} onClick={() => void send({
       action: "syncCancellation", environment: history?.environment, accessKey: entry.accessKey,
     })}>Consultar cancelamento na SEFIN</button>;
   }
@@ -275,20 +282,22 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
           </details>
         </>}
         <details><summary>Como habilito o acesso fiscal?</summary>
-          <p>A administração precisa vincular sua conta à empresa e liberar o perfil fiscal.</p>
+          <p>A administração precisa vincular sua conta à empresa e atribuir as permissões fiscais.</p>
         </details>
       </section>}
       {menu === "support" && <section className={styles.panel}>
         <p>Fale com a NCL IT por e-mail.</p>
         <a href="mailto:ncl_it@nclit.com.br">ncl_it@nclit.com.br</a>
       </section>}
-      {menu === "certificate" && <FiscalCertificate />}
-      {menu === "api" && <FiscalApi admin={!client} />}
-      {menu === "issuer" && history && <FiscalIssuer issuer={history.issuer} cnpj={history.issuerCnpj} onSave={issuer =>
+      {menu === "certificate" && <FiscalCertificate companyId={companyId} onUpload={() => setHistory(current => current ? { ...current, certificateValid: true } : current)} />}
+      {menu === "api" && <FiscalApi admin={ncl} companyId={companyId} />}
+      {menu === "issuer" && history && <FiscalIssuer companyId={companyId} issuer={history.issuer} cnpj={history.issuerCnpj} onSave={issuer =>
         setHistory(current => current ? { ...current, issuer, issuerReady: true } : current)} />}
       {showsEnvironment && history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
         history.environment === "test" ? "Ambiente de testes · sem valor fiscal" :
         "Transmissão indisponível até a configuração do certificado digital e do ambiente."}</p>}
+      {history && !history.certificateValid && (menu === "issue" || menu === "cancel" || menu === "lookup") &&
+        <p role="status">Sua empresa não está com um certificado válido habilitado para emissão ou consultas que exigem certificado digital.</p>}
       {menu === "issue" && (selected ? <form className={styles.form} onSubmit={event => { event.preventDefault(); if (client && !requestId) setRequestId(crypto.randomUUID()); setConfirm(true); }}>
         <fieldset className={styles.stack} disabled={busy || confirm}>
           <label>Tomador por CNPJ <select value={customer} onChange={event => {
@@ -337,14 +346,18 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
           {!history?.environment && <p>Configure o certificado e o ambiente para transmitir.</p>}
           {client && !history?.issuerReady && <p>Preencha os dados do emissor antes de transmitir.</p>}
           {locked && <p>Já existe uma emissão autorizada ou pendente. Confira o histórico.</p>}
-          <button type="button" disabled={busy || !history?.environment || locked || (client && !history.issuerReady)} onClick={() => void send({
+          <button type="button" disabled={busy || !history?.environment || !history.certificateValid || locked || (client && !history.issuerReady)} onClick={() => void send({
             action: "issue", environment: history?.environment, customer, reference: client ? competence.slice(0, 7) : reference,
             ...(client ? { requestId, competence } : {}), amount: Math.round(Number(amount) * 100), description, observations,
           })}>Confirmar transmissão</button>
           <button type="button" onClick={() => setConfirm(false)}>Voltar para edição</button>
         </div>}
       </form> : history && <p>Cadastre uma empresa ativa para emitir NFS-e.</p>)}
-      {menu === "accessCompanies" && administration?.companies}
+      {menu === "accessCompanies" && (administration?.companies ?? (tenant && <section className={styles.panel}>
+        <h3>{tenant.name}</h3>
+        <p>CNPJs vinculados: {tenant.cnpjs.join(", ")}</p>
+        {available.includes("certificate") && <FiscalCertificate companyId={companyId} onUpload={() => setHistory(current => current ? { ...current, certificateValid: true } : current)} />}
+      </section>))}
       {menu === "companies" && <section className={styles.panel}>
         <h3>Tomadores das NFS-e</h3>
         <div className={styles.form}>
@@ -407,8 +420,8 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
         {lookupResult?.map(entry => <div key={entry.accessKey} className={styles.stack}>
           <p>{customers.find(item => item.cnpj === entry.customer)?.name ?? entry.customer} · {entry.reference} · {entry.cancellation ? cancellationLabel(entry.cancellation) : entry.state === "issued" ? "Autorizada no histórico" : entry.state}</p>
           {entry.accessKey && menu === "lookup" && <div className={styles.rows}>
-            <a href={`/api/nfse?format=xml&key=${entry.accessKey}`}>Baixar XML</a>
-            <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar DANFSe em PDF</a>
+            <a href={companyUrl(`/api/nfse?format=xml&key=${entry.accessKey}`, companyId)}>Baixar XML</a>
+            <a href={companyUrl(`/api/nfse?format=pdf&key=${entry.accessKey}`, companyId)}>Baixar DANFSe em PDF</a>
           </div>}
           {menu === "cancel" && entry.accessKey && <p><strong>Chave da nota</strong> · {entry.accessKey}</p>}
           {cancellationAction(entry)}
@@ -431,8 +444,8 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
           <span>{customers.find(item => item.cnpj === entry.customer)?.name ?? entry.customer} · {entry.reference}</span>
           {entry.state === "issued" && entry.accessKey && <>
             <span>{entry.cancellation ? cancellationLabel(entry.cancellation) : "Autorizada no histórico"}</span>
-            <a href={`/api/nfse?format=xml&key=${entry.accessKey}`}>Baixar XML</a>
-            <a href={`/api/nfse?format=pdf&key=${entry.accessKey}`}>Baixar DANFSe em PDF</a>
+            <a href={companyUrl(`/api/nfse?format=xml&key=${entry.accessKey}`, companyId)}>Baixar XML</a>
+            <a href={companyUrl(`/api/nfse?format=pdf&key=${entry.accessKey}`, companyId)}>Baixar DANFSe em PDF</a>
             {cancellationAction(entry)}
           </>}
           {entry.state === "rejected" && <span>Rejeitada · {entry.error}</span>}
@@ -445,7 +458,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
                 ...keys, [entry._id]: event.target.value,
               }))}
             /></label>
-            <button type="button" disabled={busy || confirm} onClick={() => void send({
+            <button type="button" disabled={busy || confirm || !history.certificateValid} onClick={() => void send({
               action: "recover", environment: history.environment, customer: entry.customer, reference: entry.reference,
               requestId: entry.requestId,
               accessKey: recoveryKeys[entry._id],

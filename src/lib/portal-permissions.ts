@@ -2,7 +2,7 @@ export const permissionGroups = [
   { key: "registrations", label: "Cadastros", items: [
     { key: "users", label: "Usuários" },
     { key: "profiles", label: "Perfis" },
-    { key: "accessCompanies", label: "Empresas com acesso ao portal" },
+    { key: "accessCompanies", label: "Empresas" },
     { key: "companies", label: "Empresas · Tomadores" },
     { key: "certificate", label: "Certificados" },
     { key: "issuer", label: "Dados do emissor" },
@@ -22,7 +22,7 @@ type Group = (typeof permissionGroups)[number];
 export type Permission = Group["key"] | Group["items"][number]["key"];
 export type Scope = "ncl" | "company";
 export const allPermissions: Permission[] = permissionGroups.flatMap(group => [group.key, ...group.items.map(item => item.key)]);
-export const nclOnlyPermissions: readonly Permission[] = ["users", "profiles", "accessCompanies"];
+export const nclOnlyPermissions: readonly Permission[] = ["users", "profiles"];
 
 export function defaultPermissions(scope: Scope) {
   return allPermissions.filter(key => scope === "ncl" || !nclOnlyPermissions.includes(key));

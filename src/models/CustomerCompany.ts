@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 const schema = new mongoose.Schema({
   name: { type: String, required: true },
+  apiEnabled: Boolean,
   cnpjs: { type: [String], required: true },
 });
 schema.index({ cnpjs: 1 }, { unique: true });

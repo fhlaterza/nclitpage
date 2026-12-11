@@ -2,9 +2,9 @@ import mongoose from "mongoose";
 import { parseStringPromise } from "xml2js";
 import { NextRequest, NextResponse } from "next/server";
 import { canAccess } from "@/lib/client-session";
-import { fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
+import { ensureFiscalCompany, fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
 import { businessDate, withFiscalDefaults } from "@/lib/nfse-profile";
-import { dps, findCancellation, fiscalEnvironment, gateway, issuedDocument, settings, validateCertificate, type InvoiceCancellation } from "@/lib/nfse-gateway";
+import { dps, findCancellation, fiscalEnvironment, gateway, hasUsableCertificate, issuedDocument, settings, validateCertificate, type InvoiceCancellation } from "@/lib/nfse-gateway";
 import { renderDanfse } from "@/lib/nfse-pdf";
 import { logTransmission } from "@/lib/nfse-transmission-log";
 
@@ -60,9 +60,10 @@ export async function GET(request: NextRequest) {
   const environment = fiscalEnvironment();
   const format = request.nextUrl.searchParams.get("format");
   if (!format) {
-    const profile = await billingSettings().findOne(access.admin ? { _id: access.profileId } : { _id: access.profileId, enabled: true });
+    const certificateValid = environment ? await hasUsableCertificate(environment, access.certificatePrefix, access.issuerCnpj) : false;
+    const profile = await billingSettings().findOne({ _id: access.profileId });
     const customers = (canViewCustomers ? profile?.customers ?? [] : []).map(customer => access.admin ? withFiscalDefaults(customer) : customer);
-    if (!environment) return json({ environment: null, records: [], customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings) });
+    if (!environment) return json({ environment: null, records: [], customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings), certificateValid });
     const lookupKey = request.nextUrl.searchParams.get("key");
     const requestId = request.nextUrl.searchParams.get("requestId");
     const pageText = request.nextUrl.searchParams.get("page") ?? "0";
@@ -74,14 +75,14 @@ export async function GET(request: NextRequest) {
     }
     if (!lookupKey && !requestId && !canViewNotes) {
       return json({ environment, records: [], customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined,
-        issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings) });
+        issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings), certificateValid });
     }
     const history = await records().find({ _id: notesIn(environment, access.certificatePrefix), ...(lookupKey ? { accessKey: lookupKey } : {}),
       ...(requestId ? { requestId } : {}) }, {
       projection: { customer: 1, reference: 1, state: 1, accessKey: 1, error: 1, requestId: 1, competence: 1,
         "cancellation.code": 1, "cancellation.registeredAt": 1 },
     }).sort({ reference: -1, _id: 1 }).skip(Number(pageText) * 36).limit(37).toArray();
-    return json({ environment, records: history.slice(0, 36), customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings), hasMore: history.length > 36 });
+    return json({ environment, records: history.slice(0, 36), customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings), certificateValid, hasMore: history.length > 36 });
   }
   if (!environment) return fail("Ambiente de emissão indisponível.", 503);
   const key = request.nextUrl.searchParams.get("key") ?? "";
@@ -119,7 +120,7 @@ export async function PATCH(request: NextRequest) {
   if (!access.token && request.headers.get("sec-fetch-site") !== "same-origin") return fail("Origem da solicitação inválida.", 403);
   const input = await request.json().catch(() => null);
   const field = (name: string) => typeof input?.[name] === "string" ? input[name].trim() as string : "";
-  const profileFilter = access.admin ? { _id: access.profileId } : { _id: access.profileId, enabled: true };
+  const profileFilter = { _id: access.profileId };
   const cnpj = field("cnpj");
   if (!/^\d{14}$/.test(cnpj)) return fail("Informe um CNPJ de 14 dígitos.", 400);
   if (input?.action === "archive") {
@@ -147,6 +148,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   if (input.action === "create") {
+    if (access.issuerCnpj) await ensureFiscalCompany(access.profileId, access.issuerCnpj);
     const result = await billingSettings().updateOne({ ...profileFilter, "customers.cnpj": { $ne: cnpj } }, {
       $push: { customers: { cnpj, name, email, phone, address, observations, fiscalContactSaved: true,
         schedule: "", fixedAmount: null, hourlyRate: null, grossUp: null, template: "" } },
@@ -175,17 +177,17 @@ export async function POST(request: NextRequest) {
     : operation === "recover" ? canAccess(access, "history") || canAccess(access, "lookup")
     : canAccess(access, "cancel");
   if (!permitted || (access.token && !canAccess(access, "api"))) return fail("Operação fiscal sem permissão.", 403);
-  const profile = await billingSettings().findOne(access.admin ? { _id: access.profileId } : { _id: access.profileId, enabled: true });
+  const profile = await billingSettings().findOne({ _id: access.profileId });
   if (!profile) return fail("Cadastro fiscal da empresa indisponível.", 503);
   if (access.issuerCnpj && !profile.issuerSettings) return fail("Configure os dados de emissão da empresa.", 503);
   const config = await settings(access.issuerCnpj ? {
     certificatePrefix: access.certificatePrefix, issuerCnpj: access.issuerCnpj, series: profile.issuerSettings?.series,
   } : undefined).catch(() => null);
-  if (!config) return fail("Configure o ambiente, o certificado e a série da DPS.", 503);
+  if (!config) return fail("Sua empresa não está com um certificado válido habilitado para emissão ou consultas que exigem certificado digital.", 503);
   try {
     validateCertificate(config);
   } catch {
-    return fail("Certificado digital ou chave privada inválidos.", 503);
+    return fail("Sua empresa não está com um certificado válido habilitado para emissão ou consultas que exigem certificado digital.", 503);
   }
 
   if (input?.environment !== config.environment) return fail("Atualize a página para revisar o ambiente de emissão.", 409);
