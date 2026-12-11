@@ -1,3 +1,7 @@
+export function customerEmailConfigured() {
+  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.NCL_MAIL_FROM?.trim());
+}
+
 export async function sendCustomerEmail(email: string, kind: "received" | "approved", idempotencyKey: string, temporary?: string) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.NCL_MAIL_FROM;
