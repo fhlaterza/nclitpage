@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { defaultPermissions, permissionGroups, type Permission, type Scope } from "@/lib/portal-permissions";
+import type { PortalProfile } from "@/lib/portal-profiles";
 import ServiceInvoices from "./ServiceInvoices";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -8,7 +10,7 @@ import styles from "./CustomerArea.module.css";
 
 type Company = { _id: string; name: string; cnpjs: string[] };
 type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string };
-type Session = { admin: boolean; fiscal: boolean; linked: boolean; name: string };
+type Session = { permissions: Permission[]; admin: boolean; fiscal: boolean; linked: boolean; name: string };
 type Invoice = { issuer: string; key: string };
 type InvoiceWithXml = Invoice & { xml: string };
 
@@ -94,26 +96,31 @@ export function AccountForm({ mode }: { mode: "registration" | "activation" }) {
 type AdministrationData = {
   companies: Company[];
   pending: Pending[];
-  active: Pick<Pending, "_id" | "fullName" | "email" | "companyId">[];
+  active: (Pick<Pending, "_id" | "fullName" | "email" | "companyId"> & { accessProfileId?: string })[];
+  roles: PortalProfile[];
   fiscal: { _id: string; issuerCnpj: string; enabled?: boolean }[];
 };
 
 function Administration({ section }: { section: "users" | "profiles" | "companies" }) {
   const [data, setData] = useState<AdministrationData>();
   const [selected, setSelected] = useState("");
+  const [roleId, setRoleId] = useState("");
+  const [scope, setScope] = useState<Scope>("company");
   const [initialError, setInitialError] = useState("");
   const action = useAction();
   const reload = useCallback(async () => {
-    setData(await api<AdministrationData>("administracao"));
-  }, []);
+    setData(await api<AdministrationData>("administracao?secao=" + section));
+  }, [section]);
   useEffect(() => { void reload().catch(err => setInitialError(err.message)); }, [reload]);
 
   function submit(event: FormEvent<HTMLFormElement>, endpoint: string) {
     event.preventDefault();
     const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
+    const fields = new FormData(form);
+    const values = Object.fromEntries(fields);
+    const payload = endpoint === "perfil-usuario" ? { ...values, scope, permissions: fields.getAll("permissions") } : values;
     void action.run(async () => {
-      const result = await post<{ message: string }>(endpoint, values);
+      const result = await post<{ message: string }>(endpoint, payload);
       await reload();
       if (endpoint === "empresa") { form.reset(); setSelected(""); }
       return result;
@@ -123,9 +130,58 @@ function Administration({ section }: { section: "users" | "profiles" | "companie
   if (!data) return <p role={initialError ? "alert" : "status"}>{initialError || "Carregando administração..."}</p>;
   const company = data.companies.find(item => item._id === selected);
   const fiscal = data.fiscal.find(item => item._id === "company:" + selected);
+  const role = data.roles.find(item => item._id === roleId);
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
+      {section === "profiles" && <>
+        <section className={styles.panel}>
+          <h2>Permissões por perfil</h2>
+          <label>Perfil <select value={roleId} onChange={event => {
+            const next = event.target.value;
+            setRoleId(next);
+            setScope(data.roles.find(item => item._id === next)?.scope ?? "company");
+          }}>
+            <option value="">Criar perfil</option>
+            {data.roles.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select></label>
+          <form key={roleId} className={styles.form} onSubmit={event => submit(event, "perfil-usuario")}>
+            <input type="hidden" name="id" value={roleId} />
+            <label>Nome do perfil<input name="name" maxLength={80} required defaultValue={role?.name} /></label>
+            <label>Escopo de acesso<select value={scope} disabled={!!role} onChange={event => setScope(event.target.value as Scope)}>
+              <option value="company">Empresa vinculada</option>
+              <option value="ncl">Administração da NCL</option>
+            </select></label>
+            <p>Marque o grupo e as opções que o perfil poderá usar. O nome do perfil é livre. O escopo define de quem são os dados e o certificado.</p>
+            {permissionGroups.map(group => <fieldset className={styles.permissionFields} key={group.key}>
+              <legend>{group.label}</legend>
+              <label><input type="checkbox" name="permissions" value={group.key}
+                defaultChecked={role?.permissions.includes(group.key)} /> Exibir grupo</label>
+              {group.items.map(item => <label key={item.key}>
+                <input type="checkbox" name="permissions" value={item.key}
+                  disabled={!defaultPermissions(scope).includes(item.key)} defaultChecked={role?.permissions.includes(item.key)} /> {item.label}
+              </label>)}
+            </fieldset>)}
+            <button disabled={action.busy}>Salvar perfil</button>
+          </form>
+        </section>
+        <section className={styles.panel}>
+          <h2>Atribuir perfil a usuário</h2>
+          <form className={styles.form} onSubmit={event => submit(event, "atribuir-perfil")}>
+            <label>Usuário<select name="userId" required defaultValue="">
+              <option value="">Selecione um usuário ativo</option>
+              {data.active.map(user => <option key={user._id} value={user._id}>
+                {user.email} · {data.roles.find(item => item._id === user.accessProfileId)?.name ?? "Cliente padrão"}
+              </option>)}
+            </select></label>
+            <label>Novo perfil<select name="profileId" defaultValue="">
+              <option value="">Cliente padrão</option>
+              {data.roles.map(item => <option key={item._id} value={item._id}>{item.name} · {item.scope === "ncl" ? "NCL" : "empresa"}</option>)}
+            </select></label>
+            <button disabled={action.busy || !data.active.length}>Atribuir perfil</button>
+          </form>
+        </section>
+      </>}
       {section !== "users" && <section className={styles.panel}>
         <h2>{section === "companies" ? "Empresas com acesso à Área do Cliente" : "Perfis de acesso"}</h2>
         {section === "profiles" && <>
@@ -327,7 +383,8 @@ export function Dashboard() {
       </div>
       <Feedback {...action} />
       <ServiceInvoices
-        fiscal={session.admin || session.fiscal}
+        fiscal={session.fiscal}
+        permissions={session.permissions}
         administration={session.admin ? {
           users: <Administration section="users" />,
           profiles: <Administration section="profiles" />,

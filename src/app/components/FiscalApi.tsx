@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import "swagger-ui-dist/swagger-ui.css";
 import styles from "./CustomerArea.module.css";
 
-export default function FiscalApi() {
+export default function FiscalApi({ admin }: { admin: boolean }) {
   const swagger = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("");
   const [token, setToken] = useState<{ token: string; expiresAt: string }>();
@@ -44,11 +44,11 @@ export default function FiscalApi() {
   }
 
   return <section className={styles.panel}>
-    <h3>API e Swagger</h3>
-    <p>Envie o token no cabeçalho <code>Authorization: Bearer SEU_TOKEN</code>. Há um token por empresa, válido por 90 dias.</p>
+    <h3>{admin ? "Catálogo administrativo de APIs" : "API e Swagger"}</h3>
+    {!admin && <p>Envie o token no cabeçalho <code>Authorization: Bearer SEU_TOKEN</code>. Há um token por empresa, válido por 90 dias.</p>}
     <div className={styles.rows}>
-      <button type="button" disabled={busy} onClick={() => void changeToken("rotate")}>Gerar novo token</button>
-      <button type="button" disabled={busy} onClick={() => void changeToken("revoke")}>Revogar token</button>
+      {!admin && <><button type="button" disabled={busy} onClick={() => void changeToken("rotate")}>Gerar novo token</button>
+      <button type="button" disabled={busy} onClick={() => void changeToken("revoke")}>Revogar token</button></>}
       <a href="/api/nfse/openapi" target="_blank" rel="noreferrer">Abrir especificação OpenAPI</a>
     </div>
     {token && <div className={styles.form}>

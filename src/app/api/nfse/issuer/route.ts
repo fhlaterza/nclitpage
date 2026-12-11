@@ -1,10 +1,11 @@
+import { canAccess } from "@/lib/client-session";
 import type { NextRequest } from "next/server";
 import { fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
 import { parseIssuerSettings } from "@/lib/nfse-profile";
 
 export async function PATCH(request: NextRequest) {
   const access = await fiscalAccess(request);
-  if (!access?.issuerCnpj || request.headers.get("sec-fetch-site") !== "same-origin") {
+  if (!access?.issuerCnpj || !canAccess(access, "issuer") || request.headers.get("sec-fetch-site") !== "same-origin") {
     return Response.json({ error: "Acesso restrito à empresa emissora." }, { status: 403 });
   }
   const input = await request.json().catch(() => null);

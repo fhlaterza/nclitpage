@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { parseStringPromise } from "xml2js";
 import { NextRequest, NextResponse } from "next/server";
+import { canAccess } from "@/lib/client-session";
 import { fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
 import { businessDate, withFiscalDefaults } from "@/lib/nfse-profile";
 import { dps, findCancellation, fiscalEnvironment, gateway, issuedDocument, settings, validateCertificate, type InvoiceCancellation } from "@/lib/nfse-gateway";
@@ -49,28 +50,45 @@ async function matchesDeclaration(document: NonNullable<ReturnType<typeof issued
 export async function GET(request: NextRequest) {
   const access = await fiscalAccess(request, true);
   if (!access) return fail("Acesso fiscal indisponível.", 403);
+  const canViewNotes = canAccess(access, "history");
+  const canLookup = canAccess(access, "lookup");
+  const canCancel = canAccess(access, "cancel");
+  const canViewCustomers = canAccess(access, "companies") || canAccess(access, "issue") || canViewNotes || canLookup || canCancel;
+  if ((access.token && !canAccess(access, "api")) || (!canViewCustomers && !canAccess(access, "issuer"))) {
+    return fail("Consulta fiscal sem permissão.", 403);
+  }
   const environment = fiscalEnvironment();
   const format = request.nextUrl.searchParams.get("format");
   if (!format) {
     const profile = await billingSettings().findOne(access.admin ? { _id: access.profileId } : { _id: access.profileId, enabled: true });
-    const customers = (profile?.customers ?? []).map(customer => access.admin ? withFiscalDefaults(customer) : customer);
-    if (!environment) return json({ environment: null, records: [], customers, issuer: profile?.issuerSettings, issuerCnpj: access.issuerCnpj });
+    const customers = (canViewCustomers ? profile?.customers ?? [] : []).map(customer => access.admin ? withFiscalDefaults(customer) : customer);
+    if (!environment) return json({ environment: null, records: [], customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings) });
     const lookupKey = request.nextUrl.searchParams.get("key");
     const requestId = request.nextUrl.searchParams.get("requestId");
     const pageText = request.nextUrl.searchParams.get("page") ?? "0";
     if ((lookupKey !== null && !/^[A-Z0-9]{50}$/.test(lookupKey)) || (requestId !== null && (!access.issuerCnpj || !requestIdPattern.test(requestId))) || !/^\d{1,5}$/.test(pageText)) {
       return fail("Chave ou página inválida.", 400);
     }
+    if ((lookupKey && !canLookup && !canCancel) || (requestId && !canLookup && !canViewNotes)) {
+      return fail("Consulta fiscal sem permissão.", 403);
+    }
+    if (!lookupKey && !requestId && !canViewNotes) {
+      return json({ environment, records: [], customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined,
+        issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings) });
+    }
     const history = await records().find({ _id: notesIn(environment, access.certificatePrefix), ...(lookupKey ? { accessKey: lookupKey } : {}),
       ...(requestId ? { requestId } : {}) }, {
       projection: { customer: 1, reference: 1, state: 1, accessKey: 1, error: 1, requestId: 1, competence: 1,
         "cancellation.code": 1, "cancellation.registeredAt": 1 },
     }).sort({ reference: -1, _id: 1 }).skip(Number(pageText) * 36).limit(37).toArray();
-    return json({ environment, records: history.slice(0, 36), customers, issuer: profile?.issuerSettings, issuerCnpj: access.issuerCnpj, hasMore: history.length > 36 });
+    return json({ environment, records: history.slice(0, 36), customers, issuer: canAccess(access, "issuer") ? profile?.issuerSettings : undefined, issuerCnpj: access.issuerCnpj, issuerReady: Boolean(profile?.issuerSettings), hasMore: history.length > 36 });
   }
   if (!environment) return fail("Ambiente de emissão indisponível.", 503);
   const key = request.nextUrl.searchParams.get("key") ?? "";
   if (!/^[A-Z0-9]{50}$/.test(key) || !["xml", "pdf", "cancellation"].includes(format)) return fail("Formato ou chave inválidos.", 400);
+  if (format === "cancellation" ? !canCancel && !canLookup && !canViewNotes : !canLookup && !canViewNotes) {
+    return fail("Download fiscal sem permissão.", 403);
+  }
   const entry = await records().findOne({ _id: notesIn(environment, access.certificatePrefix), accessKey: key, state: "issued" });
   if (!entry?.xml) return fail("Nota não encontrada.", 404);
   if (format === "cancellation") {
@@ -95,7 +113,9 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   const access = await fiscalAccess(request, true);
-  if (!access) return fail("Acesso fiscal indisponível.", 403);
+  if (!access || !canAccess(access, "companies") || (access.token && !canAccess(access, "api"))) {
+    return fail("Cadastro fiscal sem permissão.", 403);
+  }
   if (!access.token && request.headers.get("sec-fetch-site") !== "same-origin") return fail("Origem da solicitação inválida.", 403);
   const input = await request.json().catch(() => null);
   const field = (name: string) => typeof input?.[name] === "string" ? input[name].trim() as string : "";
@@ -146,6 +166,15 @@ export async function POST(request: NextRequest) {
   const access = await fiscalAccess(request, true);
   if (!access) return fail("Acesso fiscal indisponível.", 403);
   if (!access.token && request.headers.get("sec-fetch-site") !== "same-origin") return fail("Origem da solicitação inválida.", 403);
+  const input = await request.json().catch(() => null);
+  const operation = input?.action;
+  if (operation !== "issue" && operation !== "recover" && operation !== "syncCancellation") {
+    return fail("Operação inválida.", 400);
+  }
+  const permitted = operation === "issue" ? canAccess(access, "issue")
+    : operation === "recover" ? canAccess(access, "history") || canAccess(access, "lookup")
+    : canAccess(access, "cancel");
+  if (!permitted || (access.token && !canAccess(access, "api"))) return fail("Operação fiscal sem permissão.", 403);
   const profile = await billingSettings().findOne(access.admin ? { _id: access.profileId } : { _id: access.profileId, enabled: true });
   if (!profile) return fail("Cadastro fiscal da empresa indisponível.", 503);
   if (access.issuerCnpj && !profile.issuerSettings) return fail("Configure os dados de emissão da empresa.", 503);
@@ -158,7 +187,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return fail("Certificado digital ou chave privada inválidos.", 503);
   }
-  const input = await request.json().catch(() => null);
+
   if (input?.environment !== config.environment) return fail("Atualize a página para revisar o ambiente de emissão.", 409);
   if (input.action === "syncCancellation") {
     const key = typeof input.accessKey === "string" ? input.accessKey.trim().toUpperCase() : "";

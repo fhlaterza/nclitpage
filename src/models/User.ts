@@ -9,6 +9,7 @@ const UserSchema = new mongoose.Schema({
   requestedCompany: String,
   status: { type: String, enum: ["pending", "invited", "active"] },
   companyId: mongoose.Schema.Types.ObjectId,
+  accessProfileId: String,
   receiptSentAt: Date,
   invitationDigest: String,
   invitationExpiresAt: Date,
