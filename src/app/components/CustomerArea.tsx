@@ -314,7 +314,7 @@ export function Dashboard() {
         })}>Sair</button>
       </div>
       <Feedback {...action} />
-      {session.admin && <><Administration /><ServiceInvoices /></>}
+      {session.admin && <ServiceInvoices administration={<Administration />} />}
       {!session.admin && session.fiscal && <ServiceInvoices client />}
       {session.linked && <Invoices />}
       {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { businessDate, descriptionFor, previousMonth, type BillingCustomer, type IssuerSettings } from "@/lib/nfse-profile";
 import styles from "./CustomerArea.module.css";
 import FiscalCertificate from "./FiscalCertificate";
@@ -10,7 +10,7 @@ import FiscalApi from "./FiscalApi";
 type Entry = { _id: string; requestId?: string; competence?: string; customer: string; reference: string; state: "issued" | "rejected" | "pending"; accessKey?: string; error?: string;
   cancellation?: { code: string; registeredAt: string } };
 type History = { environment: "test" | "production" | null; records: Entry[]; customers: BillingCustomer[]; hasMore?: boolean; issuer?: IssuerSettings; issuerCnpj?: string };
-type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api";
+type Menu = "companies" | "issue" | "lookup" | "history" | "cancel" | "certificate" | "issuer" | "api" | "administration";
 
 async function loadHistory(query = ""): Promise<History> {
   const response = await fetch("/api/nfse" + query, { cache: "no-store" });
@@ -24,7 +24,7 @@ function cancellationLabel(event: NonNullable<Entry["cancellation"]>) {
   return `${label} · ${date.format(new Date(event.registeredAt))} (Brasília)`;
 }
 
-export default function ServiceInvoices({ client = false }: { client?: boolean }) {
+export default function ServiceInvoices({ client = false, administration }: { client?: boolean; administration?: ReactNode }) {
   const [menu, setMenu] = useState<Menu>(client ? "companies" : "issue");
   const [companyCnpj, setCompanyCnpj] = useState("");
   const [companySearch, setCompanySearch] = useState("");
@@ -182,6 +182,7 @@ export default function ServiceInvoices({ client = false }: { client?: boolean }
     { id: "history", label: "Histórico de emissões" },
     { id: "cancel", label: "Cancelamento" },
     { id: "certificate", label: "Certificado digital" },
+    ...(administration ? [{ id: "administration" as const, label: "Administração" }] : []),
     ...(client ? [{ id: "issuer" as const, label: "Dados do emissor" }, { id: "api" as const, label: "API e Swagger" }] : []),
   ];
 
@@ -207,11 +208,12 @@ export default function ServiceInvoices({ client = false }: { client?: boolean }
             if (item.id === "issue" && !selected && activeCustomers[0]) selectCustomer(activeCustomers[0]);
           }}>{item.label}</button>)}
       </nav>
+      {menu === "administration" && administration}
       {menu === "certificate" && <FiscalCertificate />}
       {menu === "api" && <FiscalApi />}
       {menu === "issuer" && history && <FiscalIssuer issuer={history.issuer} cnpj={history.issuerCnpj} onSave={issuer =>
         setHistory(current => current ? { ...current, issuer } : current)} />}
-      {history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
+      {menu !== "administration" && history && <p>{history.environment === "production" ? "Produção · emissão fiscal" :
         history.environment === "test" ? "Ambiente de testes · sem valor fiscal" :
         "Transmissão indisponível até a configuração do certificado digital e do ambiente."}</p>}
       {menu === "issue" && (selected ? <form className={styles.form} onSubmit={event => { event.preventDefault(); if (client && !requestId) setRequestId(crypto.randomUUID()); setConfirm(true); }}>
@@ -348,7 +350,7 @@ export default function ServiceInvoices({ client = false }: { client?: boolean }
           <a href="https://www.producaorestrita.nfse.gov.br/EmissorNacional" target="_blank" rel="noreferrer">Abrir Emissor Nacional de testes</a>
         </p>}
       </section>}
-      {message && <p role="status">{message}</p>}
+      {menu !== "administration" && message && <p role="status">{message}</p>}
       {menu === "history" && history && <div className={styles.stack}>
         <h3>Histórico de emissões</h3>
         {history.records.map(entry => <div className={styles.rows} key={entry._id}>
