@@ -1,14 +1,18 @@
 "use client";
 
+import { companyUrl } from "@/lib/company-url";
 import Link from "next/link";
+import { defaultPermissions, hasPermission, permissionGroups, type Permission, type Scope } from "@/lib/portal-permissions";
+import type { PortalProfile } from "@/lib/portal-profiles";
+import FiscalCertificate from "./FiscalCertificate";
 import ServiceInvoices from "./ServiceInvoices";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import styles from "./CustomerArea.module.css";
 
-type Company = { _id: string; name: string; cnpjs: string[] };
+type Company = { _id: string; name: string; cnpjs: string[]; apiEnabled?: boolean; ncl?: boolean };
 type Pending = { _id: string; fullName: string; cpf: string; email: string; requestedCompany: string; status: string; companyId?: string };
-type Session = { admin: boolean; fiscal: boolean; linked: boolean; name: string };
+type Session = { permissions: Permission[]; admin: boolean; legacyNcl: boolean; companies: Company[]; linked: boolean; name: string };
 type Invoice = { issuer: string; key: string };
 type InvoiceWithXml = Invoice & { xml: string };
 
@@ -94,27 +98,37 @@ export function AccountForm({ mode }: { mode: "registration" | "activation" }) {
 type AdministrationData = {
   companies: Company[];
   pending: Pending[];
-  active: Pick<Pending, "_id" | "fullName" | "email" | "companyId">[];
+  active: (Pick<Pending, "_id" | "fullName" | "email" | "companyId"> & { accessProfileId?: string; companyIds?: string[] })[];
+  roles: PortalProfile[];
   fiscal: { _id: string; issuerCnpj: string; enabled?: boolean }[];
 };
 
-function Administration() {
+function Administration({ section, onCompaniesChange, activeCompanyId, canManageCertificate }: {
+  section: "users" | "profiles" | "companies"; onCompaniesChange?: () => Promise<void>;
+  activeCompanyId?: string; canManageCertificate?: boolean;
+}) {
   const [data, setData] = useState<AdministrationData>();
   const [selected, setSelected] = useState("");
+  const [roleId, setRoleId] = useState("");
+  const [scope, setScope] = useState<Scope>("company");
   const [initialError, setInitialError] = useState("");
   const action = useAction();
   const reload = useCallback(async () => {
-    setData(await api<AdministrationData>("administracao"));
-  }, []);
+    setData(await api<AdministrationData>("administracao?secao=" + section));
+  }, [section]);
   useEffect(() => { void reload().catch(err => setInitialError(err.message)); }, [reload]);
 
   function submit(event: FormEvent<HTMLFormElement>, endpoint: string) {
     event.preventDefault();
     const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
+    const fields = new FormData(form);
+    const values = Object.fromEntries(fields);
+    const payload = endpoint === "perfil-usuario" ? { ...values, scope, permissions: fields.getAll("permissions") }
+      : endpoint === "vincular-empresas" ? { ...values, companyIds: fields.getAll("companyIds") } : values;
     void action.run(async () => {
-      const result = await post<{ message: string }>(endpoint, values);
+      const result = await post<{ message: string }>(endpoint, payload);
       await reload();
+      if (endpoint === "empresa" || endpoint === "vincular-empresas") await onCompaniesChange?.();
       if (endpoint === "empresa") { form.reset(); setSelected(""); }
       return result;
     });
@@ -123,40 +137,121 @@ function Administration() {
   if (!data) return <p role={initialError ? "alert" : "status"}>{initialError || "Carregando administração..."}</p>;
   const company = data.companies.find(item => item._id === selected);
   const fiscal = data.fiscal.find(item => item._id === "company:" + selected);
+  const role = data.roles.find(item => item._id === roleId);
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
-      <section className={styles.panel}>
-        <h2>Empresas com acesso à área do cliente</h2>
-        <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
+      {section === "profiles" && <>
+        <section className={styles.panel}>
+          <h2>Permissões por perfil</h2>
+          <label>Perfil <select value={roleId} onChange={event => {
+            const next = event.target.value;
+            setRoleId(next);
+            setScope(data.roles.find(item => item._id === next)?.scope ?? "company");
+          }}>
+            <option value="">Criar perfil</option>
+            {data.roles.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select></label>
+          <form key={roleId} className={styles.form} onSubmit={event => submit(event, "perfil-usuario")}>
+            <input type="hidden" name="id" value={roleId} />
+            <label>Nome do perfil<input name="name" maxLength={80} required defaultValue={role?.name} /></label>
+            <label>Escopo de acesso<select value={scope} disabled={!!role} onChange={event => setScope(event.target.value as Scope)}>
+              <option value="company">Empresa vinculada</option>
+              <option value="ncl">Administração da NCL</option>
+            </select></label>
+            <p>Marque o grupo e as opções que o perfil poderá usar. O nome do perfil é livre. O escopo define de quem são os dados e o certificado.</p>
+            {permissionGroups.map(group => <fieldset className={styles.permissionFields} key={group.key}>
+              <legend>{group.label}</legend>
+              <label><input type="checkbox" name="permissions" value={group.key}
+                defaultChecked={role?.permissions.includes(group.key)} /> Exibir grupo</label>
+              {group.items.map(item => <label key={item.key}>
+                <input type="checkbox" name="permissions" value={item.key}
+                  disabled={!defaultPermissions(scope).includes(item.key)} defaultChecked={role?.permissions.includes(item.key)} /> {item.label}
+              </label>)}
+            </fieldset>)}
+            <button disabled={action.busy}>Salvar perfil</button>
+          </form>
+        </section>
+        <section className={styles.panel}>
+          <h2>Atribuir perfil a usuário</h2>
+          <form className={styles.form} onSubmit={event => submit(event, "atribuir-perfil")}>
+            <label>Usuário<select name="userId" required defaultValue="">
+              <option value="">Selecione um usuário ativo</option>
+              {data.active.map(user => <option key={user._id} value={user._id}>
+                {user.email} · {data.roles.find(item => item._id === user.accessProfileId)?.name ?? "Cliente padrão"}
+              </option>)}
+            </select></label>
+            <label>Novo perfil<select name="profileId" defaultValue="">
+              <option value="">Cliente padrão</option>
+              {data.roles.map(item => <option key={item._id} value={item._id}>{item.name} · {item.scope === "ncl" ? "NCL" : "empresa"}</option>)}
+            </select></label>
+            <button disabled={action.busy || !data.active.length}>Atribuir perfil</button>
+          </form>
+        </section>
+      </>}
+      {section !== "users" && <section className={styles.panel}>
+        <h2>{section === "companies" ? "Empresas com acesso à Área do Cliente" : "Perfis de acesso"}</h2>
+        {section === "profiles" && <>
+          <dl>
+            <dt><strong>Administrador</strong></dt>
+            <dd>Gerencia os acessos e as emissões da NCL.</dd>
+            <dt><strong>Cliente</strong></dt>
+            <dd>Acessa os dados da empresa vinculada. O perfil define quais funções ficam disponíveis em cada empresa vinculada.</dd>
+          </dl>
+          <label>Empresa <select value={selected} onChange={event => setSelected(event.target.value)}>
+            <option value="">Selecione a empresa</option>
+            {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select></label>
+        </>}
+        {section === "companies" && <form className={styles.form} onSubmit={event => submit(event, "empresa")}>
           <label>Empresa<select name="id" value={selected} onChange={event => setSelected(event.target.value)}>
             <option value="">Cadastrar nova empresa</option>
             {data.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
           </select></label>
           <label>Nome da empresa<input key={selected} name="name" defaultValue={company?.name} maxLength={150} required /></label>
           {company && <p>CNPJs vinculados: {company.cnpjs.join(", ")}</p>}
-          <label>{company ? "CNPJs a adicionar" : "CNPJs"}<textarea name="cnpjs" placeholder="Um CNPJ completo por linha" required /></label>
+          <label>{company ? "CNPJs a adicionar" : "CNPJs"}<textarea name="cnpjs" placeholder="Um CNPJ completo por linha" required={!company} /></label>
+          <label key={"api-" + selected}><input type="checkbox" name="apiEnabled" defaultChecked={company ? company.apiEnabled !== false : false} />
+            Habilitar API e Swagger para esta empresa
+          </label>
           <button disabled={action.busy}>Salvar empresa</button>
-        </form>
-        {company && <form key={company._id} className={styles.form} onSubmit={event => submit(event, "perfil-fiscal")}>
+        </form>}
+        {section === "companies" && company && canManageCertificate && (company._id === activeCompanyId
+          ? <FiscalCertificate companyId={activeCompanyId} />
+          : <p>Para gerenciar o certificado dessa empresa, vincule sua conta a ela e selecione-a em Empresa em uso.</p>)}
+        {section === "profiles" && company && <form key={company._id} className={styles.form} onSubmit={event => submit(event, "perfil-fiscal")}>
           <h3>Perfil fiscal da empresa</h3>
           <input type="hidden" name="companyId" value={company._id} />
           <label>CNPJ emissor<select name="issuerCnpj" defaultValue={fiscal?.issuerCnpj}>
             {company.cnpjs.filter(cnpj => !fiscal || cnpj === fiscal.issuerCnpj).map(cnpj =>
               <option key={cnpj} value={cnpj}>{cnpj}</option>)}
           </select></label>
-          <label>Acesso fiscal<select key={String(fiscal?.enabled)} name="enabled" defaultValue={fiscal?.enabled ? "on" : "off"}>
-            <option value="off">Desativado</option>
-            <option value="on">Habilitado</option>
-          </select></label>
           <button disabled={action.busy}>Salvar perfil fiscal</button>
         </form>}
+      </section>}
+      {section === "users" && <>
+      <section className={styles.panel}>
+        <h2>Cadastrar usuário</h2>
+        <form className={styles.form} onSubmit={event => submit(event, "criar-usuario")}>
+          <label>Nome completo<input name="fullName" required maxLength={150} /></label>
+          <label>CPF<input name="cpf" required inputMode="numeric" maxLength={14} /></label>
+          <label>E-mail<input name="email" type="email" required maxLength={254} /></label>
+          <label>Empresa informada<input name="company" required maxLength={150} /></label>
+          <button disabled={action.busy}>Cadastrar para aprovação</button>
+        </form>
       </section>
       <section className={styles.panel}>
-        <h2>Usuários ativos com perfil de cliente</h2>
-        {data.active.length ? <ul>{data.active.map(user => <li key={user._id}>
-          {user.fullName || user.email} · {user.email} · {data.companies.find(item => item._id === user.companyId)?.name ?? "Sem empresa"}
-        </li>)}</ul> : <p>Nenhum usuário ativo.</p>}
+        <h2>Vínculos de usuários</h2>
+        {data.active.length ? <div className={styles.stack}>{data.active.map(user => <form key={user._id} className={styles.form}
+          onSubmit={event => submit(event, "vincular-empresas")}>
+          <h3>{user.fullName || user.email}</h3>
+          <input type="hidden" name="userId" value={user._id} />
+          <label>Empresas vinculadas<select name="companyIds" multiple key={(user.companyIds ?? [user.companyId]).join(",")}
+            defaultValue={user.companyIds ?? (user.companyId ? [user.companyId] : [])}>
+            {data.companies.map(company => <option key={company._id} value={company._id}>{company.name}</option>)}
+          </select></label>
+          <button disabled={action.busy}>Salvar vínculos</button>
+        </form>)}</div> : <p>Nenhum usuário ativo.</p>}
       </section>
       <section className={styles.panel}>
         <h2>Usuários aguardando validação ou ativação</h2>
@@ -175,7 +270,7 @@ function Administration() {
             </form>
           </article>)}
         </div>
-      </section>
+      </section></>}
     </div>
   );
 }
@@ -215,22 +310,22 @@ function formatMoney(value: string) {
   return value && Number.isFinite(Number(value)) ? brl.format(Number(value)) : "—";
 }
 
-function Invoices() {
+function Invoices({ companyId }: { companyId: string }) {
   const [invoice, setInvoice] = useState<InvoiceWithXml>();
   const [list, setList] = useState<{ invoices: Invoice[]; more: boolean }>();
   const [page, setPage] = useState(1);
   const [listError, setListError] = useState("");
   const action = useAction();
   const reload = useCallback(async () => {
-    setList(await api<{ invoices: Invoice[]; more: boolean }>("xml?pagina=" + page));
+    setList(await api<{ invoices: Invoice[]; more: boolean }>(companyUrl("xml?pagina=" + page, companyId)));
     setListError("");
-  }, [page]);
+  }, [page, companyId]);
   useEffect(() => { void reload().catch(err => setListError(err.message)); }, [reload]);
 
   function lookup(key: string) {
     setInvoice(undefined);
     void action.run(async () => {
-      const result = await api<{ invoice: InvoiceWithXml }>("xml?chave=" + encodeURIComponent(key));
+      const result = await api<{ invoice: InvoiceWithXml }>(companyUrl("xml?chave=" + encodeURIComponent(key), companyId));
       setInvoice(result.invoice);
     });
   }
@@ -241,7 +336,7 @@ function Invoices() {
     const file = new FormData(form).get("xml");
     if (!(file instanceof File)) return;
     void action.run(async () => {
-      const result = await api<{ message: string }>("xml", { method: "POST", headers: { "Content-Type": "application/xml" }, body: file });
+      const result = await api<{ message: string }>(companyUrl("xml", companyId), { method: "POST", headers: { "Content-Type": "application/xml" }, body: file });
       form.reset();
       if (page === 1) await reload();
       else setPage(1);
@@ -288,11 +383,12 @@ function Invoices() {
 
 export function Dashboard() {
   const [session, setSession] = useState<Session>();
+  const [companyId, setCompanyId] = useState("");
   const [needLogin, setNeedLogin] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    api<Session>("sessao").then(result => { if (active) setSession(result); }).catch(err => {
+    api<Session>("sessao").then(result => { if (active) { setSession(result); setCompanyId(result.companies[0]?._id ?? ""); } }).catch(err => {
       if (!active) return;
       if (err instanceof RequestError && err.status === 401) setNeedLogin(true);
       else setError(err.message);
@@ -303,6 +399,13 @@ export function Dashboard() {
   const action = useAction();
   if (needLogin) return <p><Link href="/login">Entre para acessar a Área do Cliente</Link></p>;
   if (!session) return <p role={error ? "alert" : "status"}>{error || "Carregando sua sessão..."}</p>;
+  const selected = session.companies.find(item => item._id === companyId);
+
+  async function refreshCompanies() {
+    const latest = await api<Session>("sessao");
+    setSession(latest);
+    setCompanyId(current => latest.companies.some(item => item._id === current) ? current : latest.companies[0]?._id ?? "");
+  }
 
   return (
     <div className={styles.stack}>
@@ -314,9 +417,26 @@ export function Dashboard() {
         })}>Sair</button>
       </div>
       <Feedback {...action} />
-      {session.admin && <ServiceInvoices administration={<Administration />} />}
-      {!session.admin && session.fiscal && <ServiceInvoices client />}
-      {session.linked && <Invoices />}
+      {session.companies.length > 0 && <label className={styles.companySelector}>Empresa em uso
+        <select value={companyId} onChange={event => setCompanyId(event.target.value)}>
+          {session.companies.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+        </select>
+      </label>}
+      <ServiceInvoices
+        key={companyId}
+        company={selected}
+        ncl={!!selected?.ncl || session.legacyNcl}
+        apiEnabled={selected ? selected.apiEnabled !== false : session.legacyNcl}
+        fiscal={!!selected || session.legacyNcl}
+        permissions={session.permissions}
+        administration={session.admin ? {
+          users: <Administration section="users" onCompaniesChange={refreshCompanies} />,
+          profiles: <Administration section="profiles" />,
+          companies: <Administration section="companies" onCompaniesChange={refreshCompanies} activeCompanyId={selected?._id}
+            canManageCertificate={hasPermission(session.permissions, "certificate")} />,
+        } : undefined}
+        documents={selected ? <Invoices companyId={selected._id} /> : undefined}
+      />
       {!session.admin && !session.linked && <p>Sua conta ainda não tem uma empresa vinculada.</p>}
     </div>
   );

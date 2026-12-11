@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import User from '@/models/User';
-import { adminSessionProof, CLIENT_COOKIE, isAdministrator } from '@/lib/client-session';
+import { adminSessionProof, CLIENT_COOKIE } from '@/lib/client-session';
 import { signToken } from '@/lib/auth';
 
 export async function POST(req: Request) {
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const token = signToken({
     id: user._id,
     email: user.email,
-    ...(isAdministrator(user) ? { adminProof: adminSessionProof(user.password) } : {}),
+    adminProof: adminSessionProof(user.password),
   });
 
   const response = NextResponse.json({ token }, { headers: { 'Cache-Control': 'no-store' } });

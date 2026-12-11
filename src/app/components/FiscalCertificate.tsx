@@ -1,5 +1,6 @@
 "use client";
 
+import { companyUrl } from "@/lib/company-url";
 import { useEffect, useState, type FormEvent } from "react";
 import styles from "./CustomerArea.module.css";
 
@@ -16,7 +17,8 @@ const endpoint = "/api/nfse/certificate";
 const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const status = { valid: "Dentro da validade", expired: "Expirado", notYetValid: "Validade ainda não iniciada" };
 
-export default function FiscalCertificate() {
+export default function FiscalCertificate({ companyId, onUpload }: { companyId?: string; onUpload?: () => void }) {
+  const scopedEndpoint = companyUrl(endpoint, companyId);
   const [data, setData] = useState<CertificateData>();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -24,13 +26,13 @@ export default function FiscalCertificate() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
+    void fetch(scopedEndpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Falha ao consultar o certificado.");
       if (!controller.signal.aborted) setData(result);
     }).catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, []);
+  }, [scopedEndpoint]);
 
   async function replaceCertificate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,10 +43,11 @@ export default function FiscalCertificate() {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(endpoint, { method: "POST", body });
+      const response = await fetch(scopedEndpoint, { method: "POST", body });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Falha ao salvar o certificado.");
       setData(result);
+      onUpload?.();
       setMessage("Certificado salvo para as próximas emissões e consultas.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Não foi possível confirmar a atualização.");

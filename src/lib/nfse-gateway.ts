@@ -4,7 +4,7 @@ import { createSecureContext } from "node:tls";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { SignedXml } from "xml-crypto";
 import { parseStringPromise, processors } from "xml2js";
-import { loadCertificate } from "./nfse-certificate";
+import { certificateInfo, loadCertificate } from "./nfse-certificate";
 import { businessDate, type BillingCustomer, type BillingProfile } from "./nfse-profile";
 
 
@@ -23,6 +23,20 @@ export function fiscalEnvironment(): Environment | null {
 
 export function configuredCertificate() {
   return process.env.NFSE_CERTIFICATE_PEM?.replaceAll("\\n", "\n");
+}
+
+export async function hasUsableCertificate(environment: Environment, prefix: string, issuerCnpj?: string) {
+  try {
+    const stored = await loadCertificate(prefix + environment);
+    const certificate = issuerCnpj
+      ? (stored?.cnpj === issuerCnpj ? stored?.certificate : undefined)
+      : stored?.certificate ?? configuredCertificate();
+    const privateKey = stored?.privateKey ?? (!issuerCnpj ? process.env.NFSE_PRIVATE_KEY_PEM?.replaceAll("\\n", "\n") : undefined);
+    return !!certificate && !!privateKey && certificateInfo(certificate).status === "valid" &&
+      new X509Certificate(certificate).checkPrivateKey(createPrivateKey(privateKey));
+  } catch {
+    return false;
+  }
 }
 
 export async function settings(client?: { certificatePrefix: string; series?: string; issuerCnpj: string }) {

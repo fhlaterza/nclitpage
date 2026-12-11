@@ -1,3 +1,4 @@
+import { canAccess } from "@/lib/client-session";
 import { NextRequest, NextResponse } from "next/server";
 import { fiscalAccess, fiscalProfiles } from "@/lib/nfse-access";
 import { certificateInfo, certificateUploadEnabled, loadCertificate, readPfx, saveCertificate } from "@/lib/nfse-certificate";
@@ -8,7 +9,7 @@ const json = (body: object, status = 200) => NextResponse.json(body, { status, h
 
 export async function GET(request: NextRequest) {
   const access = await fiscalAccess(request);
-  if (!access) return json({ error: "Acesso fiscal indisponivel." }, 403);
+  if (!access || !canAccess(access, "certificate")) return json({ error: "Acesso fiscal indisponivel." }, 403);
   const environment = fiscalEnvironment();
   try {
     const stored = environment && await loadCertificate(access.certificatePrefix + environment);
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const access = await fiscalAccess(request);
-  if (!access) return json({ error: "Acesso fiscal indisponivel." }, 403);
+  if (!access || !canAccess(access, "certificate")) return json({ error: "Acesso fiscal indisponivel." }, 403);
   if (request.headers.get("sec-fetch-site") !== "same-origin") return json({ error: "Origem da solicitação inválida." }, 403);
   const environment = fiscalEnvironment();
   if (!environment || !certificateUploadEnabled()) return json({ error: "O ambiente ou a chave de proteção do certificado ainda não foi configurado." }, 503);
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
   }
   if (data?.get("environment") !== environment) return json({ error: "O ambiente mudou. Reabra o cadastro." }, 409);
 
-  const profile = await fiscalProfiles().findOne({ _id: access.profileId }, {
+  const profile = access.issuerCnpj ? { issuerCnpj: access.issuerCnpj } : await fiscalProfiles().findOne({ _id: access.profileId }, {
     projection: { issuerCnpj: 1 },
   });
   if (typeof profile?.issuerCnpj !== "string" || !/^\d{14}$/.test(profile.issuerCnpj)) {

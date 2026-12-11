@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { portalProfiles } from "@/lib/portal-profiles";
+import { parsePermissions } from "@/lib/portal-permissions";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
@@ -7,8 +10,8 @@ import User from "@/models/User";
 import Company from "@/models/CustomerCompany";
 import Invoice from "@/models/CustomerInvoice";
 import { connectToDatabase } from "@/lib/db";
-import { clientSession, CLIENT_COOKIE } from "@/lib/client-session";
-import { fiscalAccessForSession, fiscalProfiles } from "@/lib/nfse-access";
+import { canAccess, clientSession, CLIENT_COOKIE, linkedCompanies, requestedCompany } from "@/lib/client-session";
+import { fiscalProfiles } from "@/lib/nfse-access";
 import { sendCustomerEmail } from "@/lib/customer-email";
 
 type Context = { params: Promise<{ action: string }> };
@@ -35,7 +38,7 @@ function validKey(key: string) {
   return (remainder < 2 ? 0 : 11 - remainder) === Number(key[43]);
 }
 
-async function register(values: Fields) {
+async function register(values: Fields, notify = true) {
   const fullName = field(values.fullName);
   const cpf = unformat(field(values.cpf));
   const email = emailOf(values.email);
@@ -50,7 +53,7 @@ async function register(values: Fields) {
   const user = existing || await User.findOneAndUpdate({ email }, { $setOnInsert: {
     email, fullName, cpf, requestedCompany, status: "pending", password: "!",
   } }, { upsert: true, new: true, runValidators: true });
-  if (user?.status === "pending" && !user.receiptSentAt) {
+  if (notify && user?.status === "pending" && !user.receiptSentAt) {
     await sendCustomerEmail(user.email, "received", "cadastro/" + user.id);
     await User.updateOne({ _id: user._id }, { receiptSentAt: new Date() });
   }
@@ -84,16 +87,16 @@ async function saveCompany(values: Fields) {
   const name = field(values.name);
   const cnpjs = [...new Set(typeof values.cnpjs === "string" ? values.cnpjs.split(/[,;\n]+/)
     .map(value => unformat(value).toUpperCase()).filter(Boolean) : [])];
-  if (!name || name.length > 150 || !cnpjs.length || cnpjs.length > 100 || cnpjs.some(cnpj => !/^[A-Z0-9]{12}\d{2}$/.test(cnpj))) {
+  if (!name || name.length > 150 || (!id && !cnpjs.length) || cnpjs.length > 100 || cnpjs.some(cnpj => !/^[A-Z0-9]{12}\d{2}$/.test(cnpj))) {
     return fail("Informe o nome da empresa e os CNPJs completos, um por linha.", 400);
   }
   await Company.init();
   if (!id) {
-    await Company.create({ name, cnpjs });
+    await Company.create({ name, cnpjs, apiEnabled: values.apiEnabled === "on" });
     return json({ message: "Empresa cadastrada." }, 201);
   }
   if (!mongoose.isValidObjectId(id)) return fail("Empresa inválida.", 400);
-  const company = await Company.findByIdAndUpdate(id, { name, $addToSet: { cnpjs: { $each: cnpjs } } });
+  const company = await Company.findByIdAndUpdate(id, { name, apiEnabled: values.apiEnabled === "on", ...(cnpjs.length ? { $addToSet: { cnpjs: { $each: cnpjs } } } : {}) });
   return company ? json({ message: "Empresa atualizada." }) : fail("Empresa não encontrada.", 404);
 }
 
@@ -145,26 +148,51 @@ function failed(action: string, error: unknown) {
   return fail("Não foi possível concluir a solicitação. Tente novamente.", 503);
 }
 
+async function documentCompany(request: NextRequest, session: NonNullable<Awaited<ReturnType<typeof clientSession>>>) {
+  const id = requestedCompany(request, session.user);
+  if (!id) return null;
+  const company = await Company.findById(id).select("cnpjs");
+  if (session.admin) return company;
+  const ncl = await fiscalProfiles().findOne({ _id: "billing" }, { projection: { issuerCnpj: 1 } });
+  return ncl?.issuerCnpj && company?.cnpjs.includes(ncl.issuerCnpj) ? null : company;
+}
+
 export async function GET(request: NextRequest, context: Context) {
   const { action } = await context.params;
   try {
     const session = await clientSession(request);
     if (!session) return fail("Entre na Área do Cliente.", 401);
-    const { user, admin } = session;
-    if (action === "sessao") return json({ admin, fiscal: Boolean(await fiscalAccessForSession(session)), name: user.fullName || user.email, linked: Boolean(user.companyId) });
-    if (action === "administracao") {
-      if (!admin) return fail("Acesso restrito ao administrador.", 403);
-      const [companies, pending, active, fiscal] = await Promise.all([
-        Company.find().select("name cnpjs").sort("name").lean(),
-        User.find({ status: { $in: ["pending", "invited"] } })
-          .select("fullName cpf email requestedCompany status companyId").sort("createdAt").lean(),
-        User.find({ status: "active" }).select("fullName email companyId").sort("fullName").lean(),
-        fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray(),
+    const { user, admin, permissions } = session;
+    if (action === "sessao") {
+      const ids = linkedCompanies(user);
+      const [companies, ncl] = await Promise.all([
+        Company.find({ _id: { $in: ids } }).select("name cnpjs apiEnabled").sort("name").lean(),
+        fiscalProfiles().findOne({ _id: "billing" }, { projection: { issuerCnpj: 1 } }),
       ]);
-      return json({ companies, pending, active, fiscal });
+      const accessible = companies
+        .map(company => ({ ...company, ncl: !!ncl?.issuerCnpj && company.cnpjs.includes(ncl.issuerCnpj) }))
+        .filter(company => admin || !company.ncl);
+      return json({ admin, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
+        name: user.fullName || user.email, linked: accessible.length > 0 });
+    }
+    if (action === "administracao") {
+      const section = request.nextUrl.searchParams.get("secao");
+      const permission = section === "companies" ? "accessCompanies" : section === "users" ? "users" : "profiles";
+      if (!admin || !canAccess(session, permission)) return fail("Acesso administrativo indisponível.", 403);
+      const [companies, pending, active, fiscal, roles] = await Promise.all([
+        Company.find().select("name cnpjs apiEnabled").sort("name").lean(),
+        permission === "users" ? User.find({ status: { $in: ["pending", "invited"] } })
+          .select("fullName cpf email requestedCompany status companyId").sort("createdAt").lean() : [],
+        permission !== "accessCompanies" ? User.find({ $or: [{ status: "active" }, ...(session.owner ? [{ _id: user._id }] : [])] })
+          .select("fullName email companyId companyIds accessProfileId").sort("fullName").lean() : [],
+        permission === "profiles" ? fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray() : [],
+        permission === "profiles" ? portalProfiles().find().sort({ name: 1 }).toArray() : [],
+      ]);
+      return json({ companies, pending, active, fiscal, roles });
     }
     if (action !== "xml") return fail("Página não encontrada.", 404);
-    const company = user.companyId ? await Company.findById(user.companyId).select("cnpjs") : null;
+    if (!canAccess(session, "documents")) return fail("Acesso aos XMLs sem permissão.", 403);
+    const company = await documentCompany(request, session);
     if (!company) return fail("Sua conta ainda não tem empresa vinculada.", 403);
     const search = request.nextUrl.searchParams.get("chave");
     if (search !== null) {
@@ -198,30 +226,66 @@ export async function POST(request: NextRequest, context: Context) {
     const session = await clientSession(request);
     if (!session) return fail("Entre na Área do Cliente.", 401);
     if (action === "xml") {
+      if (!canAccess(session, "documents")) return fail("Acesso aos XMLs sem permissão.", 403);
       if (request.headers.get("content-type")?.split(";")[0] !== "application/xml") return fail("Envie um arquivo XML.", 415);
-      const company = session.user.companyId ? await Company.findById(session.user.companyId).select("cnpjs") : null;
+      const company = await documentCompany(request, session);
       return company ? await importXml(request, company.cnpjs) : fail("Sua conta ainda não tem empresa vinculada.", 403);
     }
-    if (!session.admin) return fail("Acesso restrito ao administrador.", 403);
+    if (!session.admin || request.headers.get("sec-fetch-site") !== "same-origin") return fail("Acesso restrito ao administrador.", 403);
     const values = await request.json().catch(() => null);
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
-    if (action === "empresa") return await saveCompany(values);
-    if (action === "aprovar") return await approve(values);
+    if (action === "empresa" && canAccess(session, "accessCompanies")) return await saveCompany(values);
+    if (action === "aprovar" && canAccess(session, "users")) return await approve(values);
+    if (action === "criar-usuario" && canAccess(session, "users")) return await register(values, false);
+    if (action === "vincular-empresas" && canAccess(session, "users")) {
+      const id = field(values.userId);
+      if (!mongoose.isValidObjectId(id) || !Array.isArray(values.companyIds) ||
+          values.companyIds.some((value: unknown) => typeof value !== "string" || !mongoose.isValidObjectId(value))) {
+        return fail("Confira as empresas selecionadas.", 400);
+      }
+      const ids = [...new Set<string>(values.companyIds)];
+      if (await Company.countDocuments({ _id: { $in: ids } }) !== ids.length) return fail("Empresa não encontrada.", 404);
+      const filter = session.owner && id === String(session.user._id) ? { _id: id } : { _id: id, status: "active" };
+      const result = await User.updateOne(filter, { $set: { companyIds: ids }, $unset: { companyId: 1 } });
+      return result.matchedCount ? json({ message: "Vínculos atualizados." }) : fail("Usuário indisponível.", 404);
+    }
+    if ((action === "perfil-usuario" || action === "atribuir-perfil") && !canAccess(session, "profiles")) {
+      return fail("Gestão de perfis sem permissão.", 403);
+    }
+    if (action === "perfil-usuario") {
+      const id = field(values.id);
+      const name = field(values.name);
+      const scope = values.scope;
+      if (scope !== "ncl" && scope !== "company") return fail("Selecione um escopo de acesso.", 400);
+      const permissions = parsePermissions(values.permissions, scope);
+      if (!name || name.length > 80 || /\p{Cc}/u.test(name) || !permissions) return fail("Confira o nome e as permissões.", 400);
+      if (id) {
+        const saved = await portalProfiles().updateOne({ _id: id, scope }, { $set: { name, permissions } });
+        return saved.matchedCount ? json({ message: "Perfil atualizado." }) : fail("Perfil ou escopo inválido.", 404);
+      }
+      await portalProfiles().insertOne({ _id: randomUUID(), name, scope, permissions });
+      return json({ message: "Perfil criado." }, 201);
+    }
+    if (action === "atribuir-perfil") {
+      const userId = field(values.userId);
+      const id = field(values.profileId);
+      if (!mongoose.isValidObjectId(userId) || (id && !await portalProfiles().findOne({ _id: id }, { projection: { _id: 1 } }))) {
+        return fail("Selecione um usuário e um perfil válidos.", 400);
+      }
+      const filter = { _id: userId, status: "active" };
+      const saved = await User.updateOne(filter, id ? { $set: { accessProfileId: id } } : { $unset: { accessProfileId: 1 } });
+      return saved.matchedCount ? json({ message: "Perfil do usuário atualizado." }) : fail("Usuário ativo não encontrado.", 404);
+    }
     if (action === "perfil-fiscal") {
-      if (request.headers.get("sec-fetch-site") !== "same-origin") return fail("Origem da solicitação inválida.", 403);
+      if (!canAccess(session, "profiles")) return fail("Gestão de perfis sem permissão.", 403);
       const companyId = field(values.companyId);
       const issuerCnpj = field(values.issuerCnpj);
       if (!mongoose.isValidObjectId(companyId) || !await Company.exists({ _id: companyId })) {
         return fail("Selecione uma empresa cadastrada.", 400);
       }
       const _id = "company:" + companyId;
-      if (values.enabled === "off") {
-        await fiscalProfiles().updateOne({ _id }, { $set: { enabled: false }, $unset: { apiDigest: "", apiExpiresAt: "" } });
-        return json({ message: "Acesso fiscal desativado." });
-      }
-      if (values.enabled !== "on" || !/^\d{14}$/.test(issuerCnpj) ||
-          !await Company.exists({ _id: companyId, cnpjs: issuerCnpj })) {
-        return fail("Selecione um CNPJ da empresa para habilitar o acesso fiscal.", 400);
+      if (!/^\d{14}$/.test(issuerCnpj) || !await Company.exists({ _id: companyId, cnpjs: issuerCnpj })) {
+        return fail("Selecione um CNPJ da empresa para a emissão.", 400);
       }
       const ncl = await fiscalProfiles().findOne({ _id: "billing" }, { projection: { issuerCnpj: 1 } });
       if (!ncl?.issuerCnpj || issuerCnpj === ncl.issuerCnpj) return fail("O perfil fiscal da NCL é reservado à administração.", 409);
@@ -230,7 +294,7 @@ export async function POST(request: NextRequest, context: Context) {
       await fiscalProfiles().updateOne({ _id, issuerCnpj }, {
         $set: { enabled: true }, $setOnInsert: { municipalRegistration: "", customers: [] },
       }, { upsert: true });
-      return json({ message: "Acesso fiscal da empresa habilitado." });
+      return json({ message: "CNPJ emissor da empresa salvo." });
     }
     return fail("Página não encontrada.", 404);
   } catch (error) {
