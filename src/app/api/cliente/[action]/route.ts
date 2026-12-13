@@ -201,17 +201,19 @@ export async function GET(request: NextRequest, context: Context) {
       const section = request.nextUrl.searchParams.get("secao");
       const permission = section === "companies" ? "accessCompanies" : section === "users" ? "users" : "profiles";
       if (!admin || !canAccess(session, permission)) return fail("Acesso administrativo indisponível.", 403);
-      const [companies, pending, active, fiscal, roles] = await Promise.all([
+      const [companies, pending, users, fiscal, roles] = await Promise.all([
         Company.find().select("name cnpjs apiEnabled").sort("name").lean(),
         permission === "users" ? User.find({ status: { $in: ["pending", "invited"] } })
           .select("fullName cpf email requestedCompany status companyId accessProfileId").sort("createdAt").lean() : [],
-        permission !== "accessCompanies" ? User.find({ $or: [{ status: "active" }, ...(session.owner ? [{ _id: user._id }] : [])] })
-          .select("fullName email companyId companyIds accessProfileId").sort("fullName").lean() : [],
+        permission !== "accessCompanies" ? User.find(permission === "users" ? {} : { status: "active" })
+          .select("fullName email status companyId companyIds accessProfileId").sort("fullName").lean() : [],
         permission === "profiles" ? fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray() : [],
         permission === "profiles" || (permission === "users" && canAccess(session, "profiles"))
           ? portalProfiles().find().sort({ name: 1 }).toArray() : [],
       ]);
-      return json({ companies, pending, active, fiscal, roles });
+      return json({ companies, pending, users: users.map(account => ({
+        ...account, canLinkCompanies: account.status === "active" || (session.owner && String(account._id) === String(user._id)),
+      })), fiscal, roles });
     }
     if (action !== "xml") return fail("Página não encontrada.", 404);
     if (!canAccess(session, "documents")) return fail("Acesso aos XMLs sem permissão.", 403);
