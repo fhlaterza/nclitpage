@@ -398,7 +398,7 @@ function Invoices({ companyId }: { companyId: string }) {
   );
 }
 
-type EmailSettings = { provider: "resend"; from: string; hasKey: boolean; editable: boolean };
+type EmailSettings = { provider: "resend" | "zoho"; from: string; hasKey: boolean; editable: boolean };
 
 function EmailAdministration() {
   const [settings, setSettings] = useState<EmailSettings>();
@@ -409,6 +409,13 @@ function EmailAdministration() {
   }, []);
 
   if (!settings) return <p role={error ? "alert" : "status"}>{error || "Carregando configuração de e-mail..."}</p>;
+  if (settings.provider === "zoho") return <section className={styles.panel}>
+    <p>Envio pelo Zoho Mail{settings.from && ` · ${settings.from}`}</p>
+    {!settings.hasKey && <p role="alert">Complete a configuração do Zoho Mail nas variáveis do servidor.</p>}
+    <button type="button" disabled={action.busy || !settings.hasKey}
+      onClick={() => void action.run(() => post<{ message: string }>("teste-email", {}))}>Enviar teste para meu e-mail</button>
+    <Feedback {...action} />
+  </section>;
   return <section className={styles.panel}>
     <p>Esta configuração vale para os convites e avisos de cadastro da Área do Cliente. Use um remetente autorizado no Resend.</p>
     {!settings.editable && <p role="alert">A edição depende da chave de proteção no servidor.</p>}
