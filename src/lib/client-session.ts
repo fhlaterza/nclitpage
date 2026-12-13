@@ -11,7 +11,10 @@ import { portalProfiles } from "./portal-profiles";
 export const CLIENT_COOKIE = "ncl_session";
 
 export function isAdministrator(user: { email: string; status?: string | null }) {
-  return !user.status && user.email.toLowerCase() === process.env.NCL_ADMIN_EMAIL?.trim().toLowerCase();
+  const email = user.email.trim().toLowerCase();
+  return !!email && (process.env.NCL_ADMIN_EMAIL ?? "")
+    .split(/[,\n]/)
+    .some(address => address.trim().toLowerCase() === email);
 }
 
 export function adminSessionProof(passwordHash: string) {
@@ -19,11 +22,13 @@ export function adminSessionProof(passwordHash: string) {
 }
 
 export async function userAccess(user: { accessProfileId?: string | null; email: string; status?: string | null }) {
-  if (isAdministrator(user)) return { owner: true, admin: true, permissions: defaultPermissions("ncl") };
+  if (!user.status && isAdministrator(user)) return { owner: true, admin: true, permissions: defaultPermissions("ncl") };
   if (!user.accessProfileId) return { owner: false, admin: false, permissions: defaultPermissions("company").filter(permission => permission !== "accessCompanies") };
   const role = await portalProfiles().findOne({ _id: user.accessProfileId });
   if (!role || (role.scope !== "ncl" && role.scope !== "company")) return { owner: false, admin: false, permissions: [] };
-  return { owner: false, admin: role.scope === "ncl", permissions: parsePermissions(role.permissions, role.scope) ?? [] };
+  const admin = role.scope === "ncl";
+  const owner = admin && user.status === "active" && isAdministrator(user);
+  return { owner, admin, permissions: owner ? defaultPermissions("ncl") : parsePermissions(role.permissions, role.scope) ?? [] };
 }
 
 export function canAccess(session: { permissions: Permission[] }, permission: Permission) {

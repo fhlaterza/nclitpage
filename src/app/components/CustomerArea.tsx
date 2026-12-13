@@ -418,7 +418,7 @@ function EmailAdministration() {
   </section>;
   return <section className={styles.panel}>
     <p>Esta configuração vale para os convites e avisos de cadastro da Área do Cliente. Use um remetente autorizado no Resend.</p>
-    {!settings.editable && <p role="alert">A edição depende da chave de proteção no servidor.</p>}
+    {!settings.editable && <p role="alert">A edição exige uma conta principal e uma chave de proteção no servidor.</p>}
     <form className={styles.form} onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -430,10 +430,10 @@ function EmailAdministration() {
         return result;
       });
     }}>
-      <label>Serviço<select name="provider" defaultValue={settings.provider}><option value="resend">Resend</option></select></label>
-      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} required maxLength={254}
+      <label>Serviço<select name="provider" defaultValue={settings.provider} disabled={!settings.editable}><option value="resend">Resend</option></select></label>
+      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} disabled={!settings.editable} required maxLength={254}
         placeholder="E-mail autorizado no Resend" /></label>
-      <label>Chave da API<input name="apiKey" type="password" autoComplete="new-password" maxLength={253}
+      <label>Chave da API<input name="apiKey" disabled={!settings.editable} type="password" autoComplete="new-password" maxLength={253}
         required={!settings.hasKey} placeholder={settings.hasKey ? "Deixe em branco para manter a chave atual" : ""} /></label>
       <button disabled={action.busy || !settings.editable}>Salvar configuração</button>
       <button type="button" disabled={action.busy || !settings.hasKey || !settings.from}

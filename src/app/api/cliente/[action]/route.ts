@@ -189,11 +189,13 @@ export async function GET(request: NextRequest, context: Context) {
       const accessible = companies
         .map(company => ({ ...company, ncl: !!ncl?.issuerCnpj && company.cnpjs.includes(ncl.issuerCnpj) }))
         .filter(company => admin || !company.ncl);
-      return json({ admin, canManageEmail: session.owner, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
+      return json({ admin, canManageEmail: admin, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
         name: user.fullName || user.email, linked: accessible.length > 0 });
     }
     if (action === "servico-email") {
-      return session.owner ? json(await customerEmailStatus()) : fail("Acesso restrito à conta principal.", 403);
+      if (!session.admin) return fail("Acesso restrito ao administrador.", 403);
+      const settings = await customerEmailStatus();
+      return json({ ...settings, editable: session.owner && settings.editable });
     }
     if (action === "administracao") {
       const section = request.nextUrl.searchParams.get("secao");
@@ -256,7 +258,6 @@ export async function POST(request: NextRequest, context: Context) {
     const values = await request.json().catch(() => null);
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
     if (action === "servico-email" || action === "teste-email") {
-      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
       if (action === "teste-email") {
         try {
           await sendCustomerEmail(session.user.email, "test", "teste-email/" + randomUUID());
@@ -265,6 +266,7 @@ export async function POST(request: NextRequest, context: Context) {
           return fail(error instanceof CustomerEmailError ? error.message : "O teste falhou ao comunicar com o serviço de e-mail.", 502);
         }
       }
+      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
       const from = field(values.from);
       const apiKey = field(values.apiKey);
       if (values.provider !== "resend" || from.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)
