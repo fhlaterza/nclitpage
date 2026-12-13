@@ -12,7 +12,7 @@ import Invoice from "@/models/CustomerInvoice";
 import { connectToDatabase } from "@/lib/db";
 import { canAccess, clientSession, CLIENT_COOKIE, linkedCompanies, requestedCompany } from "@/lib/client-session";
 import { fiscalProfiles } from "@/lib/nfse-access";
-import { sendCustomerEmail } from "@/lib/customer-email";
+import { CustomerEmailError, sendCustomerEmail } from "@/lib/customer-email";
 import { customerEmailCredentials, customerEmailStatus, saveCustomerEmailSettings } from "@/lib/customer-email-settings";
 
 type Context = { params: Promise<{ action: string }> };
@@ -189,27 +189,31 @@ export async function GET(request: NextRequest, context: Context) {
       const accessible = companies
         .map(company => ({ ...company, ncl: !!ncl?.issuerCnpj && company.cnpjs.includes(ncl.issuerCnpj) }))
         .filter(company => admin || !company.ncl);
-      return json({ admin, canManageEmail: session.owner, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
+      return json({ admin, canManageEmail: admin, permissions, companies: accessible, legacyNcl: session.owner && !ids.length,
         name: user.fullName || user.email, linked: accessible.length > 0 });
     }
     if (action === "servico-email") {
-      return session.owner ? json(await customerEmailStatus()) : fail("Acesso restrito à conta principal.", 403);
+      if (!session.admin) return fail("Acesso restrito ao administrador.", 403);
+      const settings = await customerEmailStatus();
+      return json({ ...settings, editable: session.owner && settings.editable });
     }
     if (action === "administracao") {
       const section = request.nextUrl.searchParams.get("secao");
       const permission = section === "companies" ? "accessCompanies" : section === "users" ? "users" : "profiles";
       if (!admin || !canAccess(session, permission)) return fail("Acesso administrativo indisponível.", 403);
-      const [companies, pending, active, fiscal, roles] = await Promise.all([
+      const [companies, pending, users, fiscal, roles] = await Promise.all([
         Company.find().select("name cnpjs apiEnabled").sort("name").lean(),
         permission === "users" ? User.find({ status: { $in: ["pending", "invited"] } })
           .select("fullName cpf email requestedCompany status companyId accessProfileId").sort("createdAt").lean() : [],
-        permission !== "accessCompanies" ? User.find({ $or: [{ status: "active" }, ...(session.owner ? [{ _id: user._id }] : [])] })
-          .select("fullName email companyId companyIds accessProfileId").sort("fullName").lean() : [],
+        permission !== "accessCompanies" ? User.find(permission === "users" ? {} : { status: "active" })
+          .select("fullName email status companyId companyIds accessProfileId").sort("fullName").lean() : [],
         permission === "profiles" ? fiscalProfiles().find({ _id: /^company:/ }, { projection: { issuerCnpj: 1, enabled: 1 } }).toArray() : [],
         permission === "profiles" || (permission === "users" && canAccess(session, "profiles"))
           ? portalProfiles().find().sort({ name: 1 }).toArray() : [],
       ]);
-      return json({ companies, pending, active, fiscal, roles });
+      return json({ companies, pending, users: users.map(account => ({
+        ...account, canLinkCompanies: account.status === "active" || (session.owner && String(account._id) === String(user._id)),
+      })), fiscal, roles });
     }
     if (action !== "xml") return fail("Página não encontrada.", 404);
     if (!canAccess(session, "documents")) return fail("Acesso aos XMLs sem permissão.", 403);
@@ -256,15 +260,15 @@ export async function POST(request: NextRequest, context: Context) {
     const values = await request.json().catch(() => null);
     if (!values || typeof values !== "object") return fail("Dados inválidos.", 400);
     if (action === "servico-email" || action === "teste-email") {
-      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
       if (action === "teste-email") {
         try {
           await sendCustomerEmail(session.user.email, "test", "teste-email/" + randomUUID());
           return json({ message: "O serviço de e-mail aceitou o envio de teste para o seu endereço." });
-        } catch {
-          return fail("O teste falhou. Confira a chave do Resend e se o remetente está autorizado.", 502);
+        } catch (error) {
+          return fail(error instanceof CustomerEmailError ? error.message : "O teste falhou ao comunicar com o serviço de e-mail.", 502);
         }
       }
+      if (!session.owner) return fail("Acesso restrito à conta principal.", 403);
       const from = field(values.from);
       const apiKey = field(values.apiKey);
       if (values.provider !== "resend" || from.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)

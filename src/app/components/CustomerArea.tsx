@@ -98,7 +98,7 @@ export function AccountForm({ mode }: { mode: "registration" | "activation" }) {
 type AdministrationData = {
   companies: Company[];
   pending: Pending[];
-  active: (Pick<Pending, "_id" | "fullName" | "email" | "companyId"> & { accessProfileId?: string; companyIds?: string[] })[];
+  users: (Pick<Pending, "_id" | "fullName" | "email" | "companyId" | "accessProfileId"> & { status?: string; companyIds?: string[]; canLinkCompanies: boolean })[];
   roles: PortalProfile[];
   fiscal: { _id: string; issuerCnpj: string; enabled?: boolean }[];
 };
@@ -141,7 +141,7 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
   const company = data.companies.find(item => item._id === selected);
   const fiscal = data.fiscal.find(item => item._id === "company:" + selected);
   const role = data.roles.find(item => item._id === roleId);
-  const selectedUser = data.active.find(user => user._id === selectedUserId);
+  const selectedUser = data.users.find(user => user._id === selectedUserId);
   return (
     <div className={styles.stack}>
       <Feedback {...action} />
@@ -180,8 +180,8 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
           <h2>Atribuir perfil a usuário</h2>
           <form className={styles.form} onSubmit={event => submit(event, "atribuir-perfil")}>
             <label>Usuário<select name="userId" required defaultValue="">
-              <option value="">Selecione um usuário ativo</option>
-              {data.active.map(user => <option key={user._id} value={user._id}>
+              <option value="">Selecione um usuário</option>
+              {data.users.map(user => <option key={user._id} value={user._id}>
                 {user.email} · {data.roles.find(item => item._id === user.accessProfileId)?.name ?? "Cliente padrão"}
               </option>)}
             </select></label>
@@ -189,7 +189,7 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
               <option value="">Cliente padrão</option>
               {data.roles.map(item => <option key={item._id} value={item._id}>{item.name} · {item.scope === "ncl" ? "NCL" : "empresa"}</option>)}
             </select></label>
-            <button disabled={action.busy || !data.active.length}>Atribuir perfil</button>
+            <button disabled={action.busy || !data.users.length}>Atribuir perfil</button>
           </form>
         </section>
       </>}
@@ -251,11 +251,12 @@ function Administration({ section, onCompaniesChange, activeCompanyId, canManage
       </section>}
       {userView === "lookup" && <section className={styles.panel}>
         <h2>Consultar usuário</h2>
-        {data.active.length ? <label>Usuário<select value={selectedUserId} onChange={event => setSelectedUserId(event.target.value)}>
-          <option value="">Selecione um usuário ativo</option>
-          {data.active.map(user => <option key={user._id} value={user._id}>{user.email}</option>)}
-        </select></label> : <p>Nenhum usuário ativo.</p>}
-        {selectedUser && <form key={selectedUser._id} className={styles.form}
+        {data.users.length ? <label>Usuário<select value={selectedUserId} onChange={event => setSelectedUserId(event.target.value)}>
+          <option value="">Selecione um usuário</option>
+          {data.users.map(user => <option key={user._id} value={user._id}>{user.email}</option>)}
+        </select></label> : <p>Nenhum usuário cadastrado.</p>}
+        {selectedUser && <p>Status: {selectedUser.status === "active" ? "Ativo" : selectedUser.status === "invited" ? "Aguardando ativação" : selectedUser.status === "pending" ? "Aguardando aprovação" : "Cadastro anterior ao fluxo de convites"}</p>}
+        {selectedUser?.canLinkCompanies && <form key={selectedUser._id} className={styles.form}
           onSubmit={event => submit(event, "vincular-empresas")}>
           <h3>{selectedUser.fullName || selectedUser.email}</h3>
           <input type="hidden" name="userId" value={selectedUser._id} />
@@ -398,7 +399,7 @@ function Invoices({ companyId }: { companyId: string }) {
   );
 }
 
-type EmailSettings = { provider: "resend"; from: string; hasKey: boolean; editable: boolean };
+type EmailSettings = { provider: "resend" | "zoho"; from: string; hasKey: boolean; editable: boolean };
 
 function EmailAdministration() {
   const [settings, setSettings] = useState<EmailSettings>();
@@ -409,9 +410,16 @@ function EmailAdministration() {
   }, []);
 
   if (!settings) return <p role={error ? "alert" : "status"}>{error || "Carregando configuração de e-mail..."}</p>;
+  if (settings.provider === "zoho") return <section className={styles.panel}>
+    <p>Envio pelo Zoho Mail{settings.from && ` · ${settings.from}`}</p>
+    {!settings.hasKey && <p role="alert">Complete a configuração do Zoho Mail nas variáveis do servidor.</p>}
+    <button type="button" disabled={action.busy || !settings.hasKey}
+      onClick={() => void action.run(() => post<{ message: string }>("teste-email", {}))}>Enviar teste para meu e-mail</button>
+    <Feedback {...action} />
+  </section>;
   return <section className={styles.panel}>
     <p>Esta configuração vale para os convites e avisos de cadastro da Área do Cliente. Use um remetente autorizado no Resend.</p>
-    {!settings.editable && <p role="alert">A edição depende da chave de proteção no servidor.</p>}
+    {!settings.editable && <p role="alert">A edição exige uma conta principal e uma chave de proteção no servidor.</p>}
     <form className={styles.form} onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -423,10 +431,10 @@ function EmailAdministration() {
         return result;
       });
     }}>
-      <label>Serviço<select name="provider" defaultValue={settings.provider}><option value="resend">Resend</option></select></label>
-      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} required maxLength={254}
+      <label>Serviço<select name="provider" defaultValue={settings.provider} disabled={!settings.editable}><option value="resend">Resend</option></select></label>
+      <label>Remetente<input key={settings.from} name="from" defaultValue={settings.from} disabled={!settings.editable} required maxLength={254}
         placeholder="E-mail autorizado no Resend" /></label>
-      <label>Chave da API<input name="apiKey" type="password" autoComplete="new-password" maxLength={253}
+      <label>Chave da API<input name="apiKey" disabled={!settings.editable} type="password" autoComplete="new-password" maxLength={253}
         required={!settings.hasKey} placeholder={settings.hasKey ? "Deixe em branco para manter a chave atual" : ""} /></label>
       <button disabled={action.busy || !settings.editable}>Salvar configuração</button>
       <button type="button" disabled={action.busy || !settings.hasKey || !settings.from}
