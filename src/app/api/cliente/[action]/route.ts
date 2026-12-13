@@ -12,7 +12,7 @@ import Invoice from "@/models/CustomerInvoice";
 import { connectToDatabase } from "@/lib/db";
 import { canAccess, clientSession, CLIENT_COOKIE, linkedCompanies, requestedCompany } from "@/lib/client-session";
 import { fiscalProfiles } from "@/lib/nfse-access";
-import { sendCustomerEmail } from "@/lib/customer-email";
+import { CustomerEmailError, sendCustomerEmail } from "@/lib/customer-email";
 import { customerEmailCredentials, customerEmailStatus, saveCustomerEmailSettings } from "@/lib/customer-email-settings";
 
 type Context = { params: Promise<{ action: string }> };
@@ -261,8 +261,8 @@ export async function POST(request: NextRequest, context: Context) {
         try {
           await sendCustomerEmail(session.user.email, "test", "teste-email/" + randomUUID());
           return json({ message: "O serviço de e-mail aceitou o envio de teste para o seu endereço." });
-        } catch {
-          return fail("O teste falhou. Confira a chave do Resend e se o remetente está autorizado.", 502);
+        } catch (error) {
+          return fail(error instanceof CustomerEmailError ? error.message : "O teste falhou ao comunicar com o serviço de e-mail.", 502);
         }
       }
       const from = field(values.from);

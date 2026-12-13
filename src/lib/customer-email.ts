@@ -1,8 +1,10 @@
 import { customerEmailCredentials } from "./customer-email-settings";
 
+export class CustomerEmailError extends Error {}
+
 export async function sendCustomerEmail(email: string, kind: "received" | "approved" | "test", idempotencyKey: string, temporary?: string) {
   const credentials = await customerEmailCredentials();
-  if (!credentials) throw new Error("E-mail sem configuração");
+  if (!credentials) throw new CustomerEmailError("E-mail sem configuração");
   const { from } = credentials;
   const origin = new URL(process.env.NCL_APP_URL || "https://nclit.com.br").origin;
   const logo = new URL("/images/logo.jpeg", origin).href;
@@ -27,9 +29,9 @@ export async function sendCustomerEmail(email: string, kind: "received" | "appro
       signal: AbortSignal.timeout(10000),
       redirect: "error",
     });
-    if (!tokenResponse.ok) throw new Error("Falha na autenticação do Zoho Mail");
+    if (!tokenResponse.ok) throw new CustomerEmailError("Falha na autenticação do Zoho Mail");
     const token: { access_token?: unknown } = await tokenResponse.json();
-    if (typeof token.access_token !== "string" || !token.access_token) throw new Error("Falha na autenticação do Zoho Mail");
+    if (typeof token.access_token !== "string" || !token.access_token) throw new CustomerEmailError("Falha na autenticação do Zoho Mail");
     const response = await fetch(`${credentials.mailHost}/api/accounts/${credentials.accountId}/messages`, {
       method: "POST",
       headers: { Authorization: "Zoho-oauthtoken " + token.access_token, "Content-Type": "application/json" },
@@ -37,7 +39,9 @@ export async function sendCustomerEmail(email: string, kind: "received" | "appro
       signal: AbortSignal.timeout(10000),
       redirect: "error",
     });
-    if (!response.ok) throw new Error("Falha no envio pelo Zoho Mail");
+    if (!response.ok) {
+      throw new CustomerEmailError(`O Zoho Mail recusou o envio (HTTP ${response.status}). Confira o ID da caixa postal e a permissão para enviar pelo endereço do grupo.`);
+    }
     return;
   }
 
@@ -52,5 +56,5 @@ export async function sendCustomerEmail(email: string, kind: "received" | "appro
       html,
     }),
   });
-  if (!response.ok) throw new Error("Falha no envio de e-mail");
+  if (!response.ok) throw new CustomerEmailError("O Resend recusou o envio. Confira a chave e o remetente autorizado.");
 }
