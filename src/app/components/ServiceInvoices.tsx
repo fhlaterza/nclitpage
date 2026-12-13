@@ -53,8 +53,8 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
   if (administration?.email) groups.push({ label: "Administração", items: [{ id: "email", label: "Serviço de e-mail" }] });
   const selectable = groups.flatMap(group => group.items);
   const available = selectable.map(item => item.id);
-  const [selectedMenu, setMenu] = useState<Menu | undefined>(() => available.includes("issue") ? "issue" : available[0]);
-  const menu = selectedMenu && available.includes(selectedMenu) ? selectedMenu : available[0];
+  const [selectedMenu, setMenu] = useState<Menu>();
+  const menu = selectedMenu && available.includes(selectedMenu) ? selectedMenu : undefined;
   const needsFiscalData = available.some(item => ["companies", "issuer", "issue", "lookup", "history", "cancel"].includes(item));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -239,7 +239,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
     })}>Consultar cancelamento na SEFIN</button>;
   }
 
-  if (!menu) return <p>Seu perfil ainda não tem opções de acesso habilitadas.</p>;
+  if (!available.length) return <p>Seu perfil ainda não tem opções de acesso habilitadas.</p>;
   return (
     <section className={styles.stack}>
       <div className={styles.menuHeader} onKeyDown={event => {
@@ -253,7 +253,7 @@ export default function ServiceInvoices({ fiscal, permissions, administration, d
             aria-controls="client-menu" onClick={() => setMenuOpen(open => !open)}>
             <span aria-hidden="true">☰</span> Menu
           </button>
-          <h2 ref={sectionTitle} tabIndex={-1}>{currentLabel}</h2>
+          {currentLabel && <h2 ref={sectionTitle} tabIndex={-1}>{currentLabel}</h2>}
         </div>
         <nav id="client-menu" className={styles.clientMenu} aria-label="Menu da Área do Cliente" hidden={!menuOpen}>
           {menuOpen && groups.map(group => <details key={group.label} open={group.items.some(item => item.id === menu)}>
